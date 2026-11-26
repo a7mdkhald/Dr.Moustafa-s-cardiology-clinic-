@@ -1,0 +1,10 @@
+# Never commit patient data
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+rx-reader-backup-*.json
+rx-*.json
+rx-*.csv
+.DS_Store
