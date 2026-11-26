@@ -1,6 +1,7 @@
 import { records, settings, newId, blobToDataURL, dataURLToBlob } from './store.js';
 import { Camera, Redactor, fileToCanvas } from './camera.js';
-import { transcribe, listModels, testKey, sanitize, traffic } from './gemini.js';
+import { transcribe, listModels, testKey, sanitize, traffic, GOOGLE_BASE } from './gemini.js';
+import { PROXY_URL } from './config.js';
 import { ReviewEditor, toText, toCsv } from './review.js';
 import { DEFAULT_DRUGS, mergeDict } from './drugs.js';
 
@@ -65,10 +66,22 @@ function fmtDate(ts) {
   return new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Where API calls go: the user's own key (direct to Google) or the clinic proxy (key held server-side). */
+function connection() {
+  const key = settings.getKey();
+  if (key) return { base: GOOGLE_BASE, headers: { 'x-goog-api-key': key }, mode: 'own key' };
+  if (PROXY_URL) {
+    const pw = settings.getPassword();
+    return { base: `${PROXY_URL.replace(/\/+$/, '')}/v1beta`, headers: pw ? { 'X-App-Password': pw } : {}, mode: 'clinic server' };
+  }
+  return null;
+}
+
 function updateKeyPill() {
   const pill = $('#keyStatus');
-  if (settings.getKey()) { pill.textContent = 'AI ready'; pill.className = 'pill pill-ok'; }
-  else { pill.textContent = 'No API key'; pill.className = 'pill pill-warn'; }
+  const c = connection();
+  if (c) { pill.textContent = `AI ready · ${c.mode}`; pill.className = 'pill pill-ok'; }
+  else { pill.textContent = 'AI not set up'; pill.className = 'pill pill-warn'; }
 }
 
 // ---------------- tabs ----------------
@@ -136,15 +149,15 @@ function fallbackList() {
 }
 
 async function runAI(blob, onProgress = () => {}) {
-  const key = settings.getKey();
-  if (!key) {
-    const err = new Error('Add your free Gemini API key in Settings first.');
+  const conn = connection();
+  if (!conn) {
+    const err = new Error('The AI connection is not set up yet — see Settings.');
     err.noKey = true;
     throw err;
   }
   const dataUrl = await blobToDataURL(blob);
   return transcribe({
-    key,
+    conn,
     model: cfg.model,
     fallbacks: fallbackList(),
     onProgress,
@@ -158,7 +171,9 @@ function friendlyError(e) {
   const tried = e.tried ? ` (tried: ${e.tried.join(', ')})` : '';
   if (e.status === 503 || e.status === 500 || e.status === 504) return `Google's servers are overloaded right now${tried}. Wait a minute and tap again — see Settings → API traffic for details.`;
   if (e.status === 429) return `Free-tier limit reached${tried}. Wait a minute (or until tomorrow for the daily limit) and try again.`;
-  if (e.status === 400 && /api key/i.test(e.message)) return 'The API key was rejected. Check it in Settings.';
+  if (e.status === 401) return 'Wrong or missing clinic password — set it in Settings.';
+  if (e.status === 403 && /origin/i.test(e.message)) return 'The clinic server does not accept requests from this website address (ALLOWED_ORIGINS).';
+  if (e.status === 400 && /api key/i.test(e.message)) return 'The API key was rejected. Check it in Settings / GitHub Secrets.';
   if (e.status === 404) return `Model "${cfg.model}" was not found. Pick another one in Settings → Load models.`;
   return e.message;
 }
@@ -192,7 +207,7 @@ $('#btnConvert').addEventListener('click', async () => {
   } catch (e) {
     btn.disabled = false;
     setStatus(st, friendlyError(e), { error: true });
-    if (e.noKey) setTimeout(() => showTab('settings'), 1200);
+    if (e.noKey || e.status === 401) setTimeout(() => showTab('settings'), 1200);
   }
 });
 
@@ -352,6 +367,13 @@ function fillModelSelect(models) {
 
 function loadSettingsUi() {
   $('#apiKey').value = settings.getKey();
+  $('#appPassword').value = settings.getPassword();
+  if (settings.getKey()) $('#ownKeyBox').open = true;
+  $('#proxyInfo').textContent = PROXY_URL
+    ? `Clinic server: ${PROXY_URL} — the API key is stored in GitHub Secrets, nothing to install on this device.`
+    : 'Clinic server not configured yet (set PROXY_URL in js/config.js). Until then, use your own key below.';
+  $('#proxyInfo').className = PROXY_URL ? 'alert' : 'alert warn';
+  if (!PROXY_URL) $('#ownKeyBox').open = true;
   $('#rememberKey').checked = cfg.rememberKey;
   $('#fallbackModels').value = cfg.fallbacks;
   fillModelSelect([
@@ -364,13 +386,14 @@ function applyKeyFromUi() {
   const key = $('#apiKey').value.trim();
   const remember = $('#rememberKey').checked;
   settings.setKey(key, remember);
+  settings.setPassword($('#appPassword').value);
   cfg = settings.save({
     rememberKey: remember,
     model: $('#modelSelect').value || cfg.model,
     fallbacks: $('#fallbackModels').value.trim(),
   });
   updateKeyPill();
-  return key;
+  return connection();
 }
 
 $('#btnSaveSettings').addEventListener('click', () => {
@@ -379,12 +402,12 @@ $('#btnSaveSettings').addEventListener('click', () => {
 });
 
 $('#btnLoadModels').addEventListener('click', async () => {
-  const key = applyKeyFromUi();
+  const conn = applyKeyFromUi();
   const st = $('#settingsStatus');
-  if (!key) return setStatus(st, 'Enter your API key first.', { error: true });
+  if (!conn) return setStatus(st, 'Set up the AI connection first.', { error: true });
   setStatus(st, 'Loading models…', { busy: true });
   try {
-    const models = await listModels(key);
+    const models = await listModels(conn);
     fillModelSelect([
       { id: 'gemini-flash-latest', label: 'Gemini Flash — latest (recommended)' },
       ...models.filter(m => m.id !== 'gemini-flash-latest'),
@@ -398,13 +421,13 @@ $('#btnLoadModels').addEventListener('click', async () => {
 $('#modelSelect').addEventListener('change', () => { cfg = settings.save({ model: $('#modelSelect').value }); });
 
 $('#btnTestKey').addEventListener('click', async () => {
-  const key = applyKeyFromUi();
+  const conn = applyKeyFromUi();
   const st = $('#settingsStatus');
-  if (!key) return setStatus(st, 'Enter your API key first.', { error: true });
+  if (!conn) return setStatus(st, 'Set up the AI connection first.', { error: true });
   setStatus(st, 'Testing…', { busy: true });
   try {
-    const reply = await testKey(key, cfg.model);
-    setStatus(st, `✓ Key works with ${cfg.model} (model replied: "${reply.slice(0, 40)}")`);
+    const reply = await testKey(conn, cfg.model);
+    setStatus(st, `✓ Connection works (${conn.mode}, ${cfg.model} replied: "${reply.slice(0, 40)}")`);
   } catch (e) {
     setStatus(st, friendlyError(e), { error: true });
   }
@@ -462,12 +485,14 @@ $('#btnWipe').addEventListener('click', async () => {
   if (!armed($('#btnWipe'), 'Tap again to delete EVERYTHING')) return;
   await records.clear();
   settings.setKey('', false);
+  settings.setPassword('');
   $('#apiKey').value = '';
+  $('#appPassword').value = '';
   currentId = null;
   $('#reviewEditor').hidden = true;
   updateKeyPill();
   renderList();
-  toast('All records and the saved key were deleted from this device.');
+  toast('All records, the saved key and password were deleted from this device.');
 });
 
 // ---------------- API traffic ----------------

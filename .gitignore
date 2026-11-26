@@ -8,3 +8,7 @@ rx-reader-backup-*.json
 rx-*.json
 rx-*.csv
 .DS_Store
+# local secrets for `wrangler dev`
+.dev.vars
+.env
+node_modules/

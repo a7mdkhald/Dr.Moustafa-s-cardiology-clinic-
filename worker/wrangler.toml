@@ -1,0 +1,7 @@
+name = "rx-reader-proxy"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Websites allowed to call the proxy (comma-separated, no trailing slash).
+ALLOWED_ORIGINS = "https://a7mdkhald.github.io,http://localhost:8000"

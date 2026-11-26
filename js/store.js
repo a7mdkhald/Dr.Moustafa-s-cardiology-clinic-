@@ -83,6 +83,12 @@ export const settings = {
     if (sessionKey) return sessionKey;
     try { return localStorage.getItem(KEY_LOCAL) || ''; } catch { return ''; }
   },
+  getPassword() {
+    try { return localStorage.getItem('rx-reader-pw') || ''; } catch { return ''; }
+  },
+  setPassword(pw) {
+    try { pw ? localStorage.setItem('rx-reader-pw', pw) : localStorage.removeItem('rx-reader-pw'); } catch { /* blocked */ }
+  },
   setKey(key, remember) {
     sessionKey = key;
     try {

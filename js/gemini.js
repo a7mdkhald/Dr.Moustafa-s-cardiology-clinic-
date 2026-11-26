@@ -1,6 +1,6 @@
 // Gemini API client (called directly from the browser with the user's own key).
 
-const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const GOOGLE_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 const S = { type: 'STRING' };
 const RESPONSE_SCHEMA = {
@@ -90,13 +90,13 @@ export const traffic = {
   },
 };
 
-async function call(path, key, init = {}, log = null) {
+async function call(path, conn, init = {}, log = null) {
   const t0 = performance.now();
   let res, text, json;
   try {
-    res = await fetch(`${BASE}/${path}`, {
+    res = await fetch(`${conn.base}/${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, ...(init.headers || {}) },
+      headers: { 'Content-Type': 'application/json', ...conn.headers, ...(init.headers || {}) },
     });
     text = await res.text();
   } catch (e) {
@@ -126,11 +126,11 @@ async function call(path, key, init = {}, log = null) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RETRYABLE = new Set([0, 500, 502, 503, 504]);
 
-export async function listModels(key) {
+export async function listModels(conn) {
   const out = [];
   let pageToken = '';
   for (let i = 0; i < 5; i++) {
-    const json = await call(`models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, key);
+    const json = await call(`models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, conn);
     for (const m of json.models || []) {
       const id = (m.name || '').replace(/^models\//, '');
       if (!id.includes('gemini')) continue;
@@ -145,10 +145,10 @@ export async function listModels(key) {
 }
 
 let autoFallbackCache = null;
-async function autoFallbacks(key, primary) {
+async function autoFallbacks(conn, primary) {
   if (!autoFallbackCache) {
     try {
-      const models = await listModels(key);
+      const models = await listModels(conn);
       autoFallbackCache = models.map(m => m.id)
         .filter(id => /flash/i.test(id) && !/exp|tuning|thinking/i.test(id))
         // stable before preview, newest version first
@@ -165,7 +165,7 @@ async function autoFallbacks(key, primary) {
  * Retries busy/overloaded errors with backoff, then falls back to other models.
  * Returns { data, model } — model is the one that actually answered.
  */
-export async function transcribe({ key, model, fallbacks = [], base64, mimeType = 'image/jpeg', drugHints = [], onProgress = () => {} }) {
+export async function transcribe({ conn, model, fallbacks = [], base64, mimeType = 'image/jpeg', drugHints = [], onProgress = () => {} }) {
   const body = JSON.stringify({
     contents: [{
       role: 'user',
@@ -189,13 +189,13 @@ export async function transcribe({ key, model, fallbacks = [], base64, mimeType 
     if (i > 0) onProgress(`Switching to ${m}…`);
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const json = await call(`models/${encodeURIComponent(m)}:generateContent`, key, { method: 'POST', body },
+        const json = await call(`models/${encodeURIComponent(m)}:generateContent`, conn, { method: 'POST', body },
           { model: m, kind: 'convert', attempt });
         return { data: parseAnswer(json), model: m };
       } catch (e) {
         lastErr = e;
         if (e.status === 400 || e.status === 401 || e.status === 403) {
-          if (/api key|permission|unauthenticated/i.test(e.message)) throw e; // key problem: no point retrying
+          if (e.status === 401 || /api key|permission|unauthenticated/i.test(e.message)) throw e; // key problem: no point retrying
           break; // this model rejects the request: try the next one
         }
         if (e.status === 404) break;
@@ -224,7 +224,7 @@ export async function transcribe({ key, model, fallbacks = [], base64, mimeType 
     if (i === chain.length - 1 && !autoLoaded) {
       autoLoaded = true;
       onProgress('Looking for another available model…');
-      chain = chain.concat((await autoFallbacks(key, model)).filter(m2 => !chain.includes(m2)));
+      chain = chain.concat((await autoFallbacks(conn, model)).filter(m2 => !chain.includes(m2)));
     }
   }
   lastErr.tried = chain;
@@ -274,8 +274,8 @@ export function sanitize(d = {}) {
   };
 }
 
-export async function testKey(key, model) {
-  const json = await call(`models/${encodeURIComponent(model)}:generateContent`, key, {
+export async function testKey(conn, model) {
+  const json = await call(`models/${encodeURIComponent(model)}:generateContent`, conn, {
     method: 'POST',
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }] }),
   }, { model, kind: 'test', attempt: 1 });

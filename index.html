@@ -149,15 +149,19 @@
     <!-- ============ SETTINGS TAB ============ -->
     <section id="tab-settings" class="panel">
       <div class="card">
-        <h2>AI model (Gemini — free tier)</h2>
-        <ol class="hint">
-          <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → API keys</a> and create a free key.</li>
-          <li>Paste it below. It is stored only in this browser, never in the GitHub repo.</li>
-        </ol>
-        <label>Gemini API key
-          <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off">
+        <h2>AI connection</h2>
+        <div id="proxyInfo" class="alert"></div>
+        <label id="pwLabel">Clinic password <small>(only if the clinic server has one — entered once per device)</small>
+          <input id="appPassword" type="password" autocomplete="off">
         </label>
-        <label class="check"><input id="rememberKey" type="checkbox" checked> Remember key on this device</label>
+        <details id="ownKeyBox">
+          <summary>Use my own Gemini key instead (optional)</summary>
+          <p class="hint small">Overrides the clinic server on this device only. Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → API keys</a>.</p>
+          <label>Gemini API key
+            <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off">
+          </label>
+          <label class="check"><input id="rememberKey" type="checkbox" checked> Remember key on this device</label>
+        </details>
         <label>Model
           <div class="row">
             <select id="modelSelect"></select>
@@ -166,7 +170,7 @@
         </label>
         <div class="row">
           <button id="btnSaveSettings" class="btn primary">Save settings</button>
-          <button id="btnTestKey" class="btn ghost">Test key</button>
+          <button id="btnTestKey" class="btn ghost">Test connection</button>
         </div>
         <div id="settingsStatus" class="status" hidden></div>
         <label>Fallback models <small>(used when the main model is overloaded — comma-separated; leave empty for automatic)</small>
