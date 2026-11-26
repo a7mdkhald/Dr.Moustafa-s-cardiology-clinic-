@@ -1,6 +1,6 @@
 import { records, settings, newId, blobToDataURL, dataURLToBlob } from './store.js';
 import { Camera, Redactor, fileToCanvas } from './camera.js';
-import { transcribe, listModels, testKey, sanitize } from './gemini.js';
+import { transcribe, listModels, testKey, sanitize, traffic } from './gemini.js';
 import { ReviewEditor, toText, toCsv } from './review.js';
 import { DEFAULT_DRUGS, mergeDict } from './drugs.js';
 
@@ -131,7 +131,11 @@ $('#btnUndoBox').addEventListener('click', () => redactor.undo());
 $('#btnClearBoxes').addEventListener('click', () => redactor.clear());
 $('#btnRetake').addEventListener('click', resetCamera);
 
-async function runAI(blob) {
+function fallbackList() {
+  return (cfg.fallbacks || '').split(',').map(s => s.trim()).filter(Boolean);
+}
+
+async function runAI(blob, onProgress = () => {}) {
   const key = settings.getKey();
   if (!key) {
     const err = new Error('Add your free Gemini API key in Settings first.');
@@ -142,6 +146,8 @@ async function runAI(blob) {
   return transcribe({
     key,
     model: cfg.model,
+    fallbacks: fallbackList(),
+    onProgress,
     base64: dataUrl.split(',')[1],
     mimeType: blob.type || 'image/jpeg',
     drugHints: dict,
@@ -149,27 +155,29 @@ async function runAI(blob) {
 }
 
 function friendlyError(e) {
-  if (e.status === 429) return 'Free-tier limit reached for now. Wait a minute (or until tomorrow for the daily limit) and try again.';
+  const tried = e.tried ? ` (tried: ${e.tried.join(', ')})` : '';
+  if (e.status === 503 || e.status === 500 || e.status === 504) return `Google's servers are overloaded right now${tried}. Wait a minute and tap again — see Settings → API traffic for details.`;
+  if (e.status === 429) return `Free-tier limit reached${tried}. Wait a minute (or until tomorrow for the daily limit) and try again.`;
   if (e.status === 400 && /api key/i.test(e.message)) return 'The API key was rejected. Check it in Settings.';
   if (e.status === 404) return `Model "${cfg.model}" was not found. Pick another one in Settings → Load models.`;
-  if (e instanceof TypeError) return 'Network error — check your internet connection.';
   return e.message;
 }
 
 $('#btnConvert').addEventListener('click', async () => {
-  if (!redactor.boxes.length && !armed($('#btnConvert'), 'No areas blacked out — tap again to send anyway')) return;
   const btn = $('#btnConvert');
   const st = $('#convertStatus');
   btn.disabled = true;
   setStatus(st, `Reading the handwriting with ${cfg.model}… (10–40 s)`, { busy: true });
   try {
     const blob = await redactor.toBlob();
-    const data = await runAI(blob);
+    const t0 = Date.now();
+    const { data, model } = await runAI(blob, msg => setStatus(st, msg, { busy: true }));
     const rec = {
       id: newId(),
       createdAt: Date.now(),
       status: 'needs_review',
-      model: cfg.model,
+      model,
+      seconds: Math.round((Date.now() - t0) / 1000),
       image: blob,
       ai: data,       // untouched AI output, kept for comparison
       data,           // human-edited version
@@ -180,7 +188,7 @@ $('#btnConvert').addEventListener('click', async () => {
     $('#filterStatus').value = 'needs_review';
     showTab('review');
     await openRecord(rec.id);
-    toast('Converted. Please review every highlighted field.');
+    toast(`Converted by ${model} in ${rec.seconds} s. Review the highlighted fields.`, 4000);
   } catch (e) {
     btn.disabled = false;
     setStatus(st, friendlyError(e), { error: true });
@@ -244,7 +252,7 @@ async function openRecord(id) {
   $('#reviewImage').src = reviewImgUrl;
   zoom = 1;
   applyZoom();
-  $('#editorTitle').textContent = `Review · ${fmtDate(r.createdAt)}`;
+  $('#editorTitle').textContent = `Review · ${fmtDate(r.createdAt)}${r.model ? ` · ${r.model}` : ''}`;
   const st = $('#editorStatus');
   st.textContent = r.status === 'approved' ? `Approved ${r.approvedAt ? fmtDate(r.approvedAt) : ''}` : 'Needs review';
   st.className = `pill ${r.status === 'approved' ? 'pill-ok' : 'pill-warn'}`;
@@ -290,8 +298,8 @@ $('#btnReconvert').addEventListener('click', async () => {
   btn.disabled = true;
   toast('Re-running the AI…', 30000);
   try {
-    const data = await runAI(r.image);
-    Object.assign(r, { ai: data, data, status: 'needs_review', model: cfg.model });
+    const { data, model } = await runAI(r.image, msg => toast(msg, 30000));
+    Object.assign(r, { ai: data, data, status: 'needs_review', model });
     delete r.approvedAt;
     await records.put(r);
     await openRecord(r.id);
@@ -345,6 +353,7 @@ function fillModelSelect(models) {
 function loadSettingsUi() {
   $('#apiKey').value = settings.getKey();
   $('#rememberKey').checked = cfg.rememberKey;
+  $('#fallbackModels').value = cfg.fallbacks;
   fillModelSelect([
     { id: 'gemini-flash-latest', label: 'Gemini Flash — latest (recommended, free tier)' },
   ]);
@@ -355,7 +364,11 @@ function applyKeyFromUi() {
   const key = $('#apiKey').value.trim();
   const remember = $('#rememberKey').checked;
   settings.setKey(key, remember);
-  cfg = settings.save({ rememberKey: remember, model: $('#modelSelect').value || cfg.model });
+  cfg = settings.save({
+    rememberKey: remember,
+    model: $('#modelSelect').value || cfg.model,
+    fallbacks: $('#fallbackModels').value.trim(),
+  });
   updateKeyPill();
   return key;
 }
@@ -457,7 +470,49 @@ $('#btnWipe').addEventListener('click', async () => {
   toast('All records and the saved key were deleted from this device.');
 });
 
+// ---------------- API traffic ----------------
+function renderTraffic() {
+  const all = traffic.all();
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const today = all.filter(e => e.ts >= dayStart.getTime());
+  const ok = today.filter(e => e.status === 200);
+  const busy = today.filter(e => [500, 503, 504].includes(e.status)).length;
+  const limited = today.filter(e => e.status === 429).length;
+  const avg = ok.length ? Math.round(ok.reduce((n, e) => n + e.ms, 0) / ok.length / 100) / 10 : 0;
+  const tokens = ok.reduce((n, e) => n + (e.tin || 0) + (e.tout || 0) + (e.tthink || 0), 0);
+  const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  $('#trafficSummary').innerHTML =
+    stat(today.length, 'calls today') + stat(ok.length, 'succeeded') + stat(busy, 'overloaded (5xx)') +
+    stat(limited, 'rate-limited (429)') + stat(ok.length ? `${avg} s` : '–', 'avg latency') + stat(tokens.toLocaleString(), 'tokens today');
+  const tb = $('#trafficRows');
+  tb.innerHTML = '';
+  for (const e of all.slice(0, 60)) {
+    const tr = document.createElement('tr');
+    const cells = [
+      new Date(e.ts).toLocaleTimeString(),
+      `${e.model}${e.kind === 'test' ? ' (test)' : ''}${e.attempt > 1 ? ` #${e.attempt}` : ''}`,
+      e.status === 200 ? '200 OK' : (e.status || 'network'),
+      `${(e.ms / 1000).toFixed(1)} s`,
+      e.status === 200 ? `${e.tin ?? '–'} / ${(e.tout ?? 0) + (e.tthink ?? 0)}` : '',
+      e.note || '',
+    ];
+    cells.forEach((c, i) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      if (i === 2) td.className = e.status === 200 ? 'ok-t' : 'bad-t';
+      if (i === 5) td.className = 'note';
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+}
+window.addEventListener('traffic', renderTraffic);
+$('#btnClearLog').addEventListener('click', () => {
+  if (armed($('#btnClearLog'), 'Tap again')) traffic.clear();
+});
+
 // ---------------- boot ----------------
+renderTraffic();
 loadSettingsUi();
 updateKeyPill();
 renderList();

@@ -117,6 +117,18 @@ label.check.inline { display: inline-flex; margin: 0 8px; font-size: 12px; }
 fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; margin: 0 0 12px; }
 legend { font-weight: 700; font-size: 14px; padding: 0 6px; display: flex; align-items: center; gap: 6px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grid2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+
+.traffic-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.traffic-summary .stat { background: #f1f5f3; border-radius: 10px; padding: 8px 10px; }
+.traffic-summary .stat b { display: block; font-size: 20px; }
+.traffic-summary .stat span { font-size: 12px; color: var(--muted); }
+.table-scroll { overflow: auto; max-height: 50vh; }
+table.traffic { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.traffic th, table.traffic td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.traffic td.note { white-space: normal; min-width: 180px; color: var(--muted); }
+.ok-t { color: var(--ok); font-weight: 700; }
+.bad-t { color: var(--danger); font-weight: 700; }
 .visit.crossed { background: #fafafa; }
 .visit.crossed .visit-title::after { content: " (old)"; color: var(--muted); font-weight: 400; }
 

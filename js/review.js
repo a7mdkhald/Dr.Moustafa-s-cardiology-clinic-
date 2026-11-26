@@ -40,6 +40,8 @@ export class ReviewEditor {
 
   load(data) {
     const f = this.form.elements;
+    f.name.value = data.header.name || '';
+    f.phone.value = data.header.phone || '';
     f.age.value = data.header.age;
     f.sex.value = data.header.sex;
     f.date.value = data.header.date;
@@ -176,7 +178,7 @@ export class ReviewEditor {
     const f = this.form.elements;
     return {
       full_text: f.full_text.value,
-      header: { age: f.age.value.trim(), sex: f.sex.value.trim(), date: f.date.value.trim() },
+      header: { name: f.name.value.trim(), phone: f.phone.value.trim(), age: f.age.value.trim(), sex: f.sex.value.trim(), date: f.date.value.trim() },
       diagnoses: f.diagnoses.value.split('\n').map(s => s.trim()).filter(Boolean),
       visits: [...this.visitsEl.querySelectorAll('.visit')].map(v => {
         const get = k => v.querySelector(`[data-f="${k}"]`);
@@ -204,6 +206,7 @@ export class ReviewEditor {
 export function toText(d) {
   const lines = [];
   const h = d.header;
+  if (h.name || h.phone) lines.push(`Name: ${h.name || '-'} | Phone: ${h.phone || '-'}`);
   lines.push(`Age: ${h.age || '-'} | Sex: ${h.sex || '-'} | Date: ${h.date || '-'}`);
   if (d.diagnoses.length) lines.push(`Dx: ${d.diagnoses.join('; ')}`);
   d.visits.forEach((v, i) => {
@@ -224,13 +227,13 @@ export function toCsv(records) {
     const s = String(v ?? '');
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = [['record_id', 'status', 'age', 'sex', 'visit_no', 'visit_date', 'bp', 'old_visit', 'drug', 'dose', 'frequency', 'flagged_uncertain']];
+  const rows = [['record_id', 'status', 'name', 'phone', 'age', 'sex', 'visit_no', 'visit_date', 'bp', 'old_visit', 'drug', 'dose', 'frequency', 'flagged_uncertain']];
   for (const r of records) {
     const d = r.data;
     d.visits.forEach((v, i) => {
       const meds = v.medications.length ? v.medications : [{ name: '', dose: '', frequency: '', uncertain: false }];
       for (const m of meds) {
-        rows.push([r.id, r.status, d.header.age, d.header.sex, i + 1, v.date, v.bp, v.crossed_out ? 'yes' : 'no', m.name, m.dose, m.frequency, m.uncertain ? 'yes' : 'no']);
+        rows.push([r.id, r.status, d.header.name || '', d.header.phone || '', d.header.age, d.header.sex, i + 1, v.date, v.bp, v.crossed_out ? 'yes' : 'no', m.name, m.dose, m.frequency, m.uncertain ? 'yes' : 'no']);
       }
     });
   }

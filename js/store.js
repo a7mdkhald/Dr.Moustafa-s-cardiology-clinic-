@@ -69,6 +69,7 @@ export const settings = {
     return {
       model: s.model || 'gemini-flash-latest',
       rememberKey: s.rememberKey !== false,
+      fallbacks: typeof s.fallbacks === 'string' ? s.fallbacks : '',
       drugs: Array.isArray(s.drugs) ? s.drugs : null,
     };
   },

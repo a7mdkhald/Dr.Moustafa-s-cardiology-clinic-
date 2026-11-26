@@ -54,8 +54,8 @@
       </div>
 
       <div id="camStep-redact" class="card" hidden>
-        <h2>2 · Hide personal details</h2>
-        <p class="hint">Drag on the photo to black out the patient's <b>name and phone number</b> before it is sent to the AI.</p>
+        <h2>2 · Check the photo</h2>
+        <p class="hint">Rotate it if needed so the text is upright. <span class="small">(Optional: drag on the photo to hide an area.)</span></p>
         <div class="canvas-wrap">
           <canvas id="redactCanvas"></canvas>
         </div>
@@ -108,6 +108,10 @@
             <form id="reviewForm" class="form-pane" autocomplete="off">
               <fieldset>
                 <legend>Patient</legend>
+                <div class="grid2">
+                  <label>Name <input name="name" dir="auto"></label>
+                  <label>Phone <input name="phone" dir="ltr" inputmode="tel"></label>
+                </div>
                 <div class="grid3">
                   <label>Age <input name="age"></label>
                   <label>Sex <input name="sex"></label>
@@ -165,9 +169,26 @@
           <button id="btnTestKey" class="btn ghost">Test key</button>
         </div>
         <div id="settingsStatus" class="status" hidden></div>
-        <div class="alert warn">
-          <b>Privacy:</b> on Gemini's <i>free</i> tier, Google may use what you send to improve its products, and human reviewers may read it.
-          Always black out names and phone numbers in step 2. For real patient data, switch the key to a paid (billing-enabled) project, where inputs are not used for training.
+        <label>Fallback models <small>(used when the main model is overloaded — comma-separated; leave empty for automatic)</small>
+          <input id="fallbackModels" placeholder="automatic: other Flash models available to your key">
+        </label>
+        <div class="alert warn small">
+          Testing note: on the free tier Google may use the images to improve its products. Switch the key's project to paid billing before real patient use.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="editor-head">
+          <h2>API traffic</h2>
+          <button id="btnClearLog" class="btn ghost sm" type="button">Clear log</button>
+        </div>
+        <p class="hint">Every call to Gemini from this device: model, result, latency and tokens.</p>
+        <div id="trafficSummary" class="traffic-summary"></div>
+        <div class="table-scroll">
+          <table class="traffic">
+            <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Latency</th><th>Tokens in/out</th><th>Note</th></tr></thead>
+            <tbody id="trafficRows"></tbody>
+          </table>
         </div>
       </div>
 

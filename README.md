@@ -2,9 +2,11 @@
 
 Turn a photo of a handwritten patient follow-up card into structured, **human-reviewed** text.
 
-- **📷 Camera tab:** take a photo (in-page camera, the phone camera app, or the gallery), black out the patient's name and phone number, and send it to the AI.
+- **📷 Camera tab:** take a photo (in-page camera, the phone camera app, or the gallery), rotate if needed, and send it to the AI.
 - **✍️ Review tab:** the photo sits next to an editable form (patient, visits, BP, drugs, doses). Uncertain fields are highlighted in yellow, drug names are checked against a dictionary ("Did you mean Lanoxin?"), and nothing is final until a person taps **Approve**.
-- **⚙️ Settings tab:** your Gemini API key, the model, the drug dictionary, and backup/restore.
+- **⚙️ Settings tab:** your Gemini API key, the model and fallback models, an **API traffic** log (latency, tokens, 503/429 counts), the drug dictionary, and backup/restore.
+
+**Busy servers (503):** each request is retried twice with backoff, then the app switches automatically to another Flash model available to your key (or to the fallback models you list in Settings). Every attempt is shown in Settings → API traffic.
 
 It is a **static website**: plain HTML, CSS and JS with no build step and no server. It runs straight from GitHub Pages. The browser calls Google's Gemini API directly with your own free key.
 
@@ -33,7 +35,7 @@ The key is saved only in that browser's local storage. It is **never** committed
 
 ## ⚠️ Privacy and safety
 
-- **Free tier = Google may use your data.** On the free (unpaid) tier, Google can use prompts and images to improve its products, and human reviewers may read them. That's why the app asks you to black out the name and phone number before sending. The model is also told never to output them. For real patient data, link the key's Google Cloud project to billing (paid tier), where inputs are not used for training. It costs a fraction of a cent per card.
+- **Free tier = Google may use your data.** On the free (unpaid) tier, Google can use prompts and images to improve its products, and human reviewers may read them. Fine for testing; before real patient use, link the key's Google Cloud project to billing (paid tier), where inputs are not used for training.
 - **Never commit patient photos or exported records to this repo.** Git history keeps files forever. Records live only in the browser (IndexedDB). Use **Settings → Export all** for backups and store the file somewhere secure.
 - **Human review is mandatory.** Handwriting AI makes mistakes, especially on rare brand names and doses. Every drug and dose must be checked against the photo before the record is used for anything.
 
