@@ -12,3 +12,6 @@ rx-*.csv
 .dev.vars
 .env
 node_modules/
+
+# synthetic test image used by the API tests (not patient data)
+!api/test/sample.jpg

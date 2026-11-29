@@ -1,0 +1,18 @@
+name = "clinic-api"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Websites allowed to call the API (comma-separated, no trailing slash).
+ALLOWED_ORIGINS = "https://a7mdkhald.github.io,http://localhost:8000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "clinic-db"
+# Filled in automatically by .github/workflows/deploy-api.yml on every deploy.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "clinic-files"

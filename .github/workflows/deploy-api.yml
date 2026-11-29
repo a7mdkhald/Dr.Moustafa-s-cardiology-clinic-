@@ -1,0 +1,92 @@
+name: Deploy clinic API
+
+# Creates (first run only) the D1 database "clinic-db" and the R2 bucket "clinic-files",
+# applies any new SQL migrations from api/migrations, and deploys the API Worker.
+# Patient data lives only in Cloudflare — never in this repository.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['api/**', '.github/workflows/deploy-api.yml']
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER: npx --yes wrangler@4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check required secrets
+        env:
+          SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
+        run: |
+          missing=""
+          [ -z "$CLOUDFLARE_API_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -z "$CLOUDFLARE_ACCOUNT_ID" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -z "$SETUP_TOKEN" ] && missing="$missing SETUP_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::Add these repository secrets (Settings → Secrets and variables → Actions):$missing"
+            exit 1
+          fi
+
+      - name: Find or create the D1 database
+        run: |
+          find_id() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="clinic-db") | (.uuid // .id)' | head -n1; }
+          DB_ID="$(find_id)"
+          if [ -z "$DB_ID" ]; then
+            echo "Creating D1 database clinic-db…"
+            $WRANGLER d1 create clinic-db
+            DB_ID="$(find_id)"
+          fi
+          if [ -z "$DB_ID" ]; then echo "::error::Could not find or create the D1 database (does the token have D1 Edit permission?)"; exit 1; fi
+          echo "Using D1 database $DB_ID"
+          sed -i "s/^database_id = .*/database_id = \"$DB_ID\"/" wrangler.toml
+
+      - name: Find or create the R2 bucket
+        run: |
+          if $WRANGLER r2 bucket info clinic-files >/dev/null 2>&1; then
+            echo "R2 bucket clinic-files exists"
+          else
+            echo "Creating R2 bucket clinic-files…"
+            $WRANGLER r2 bucket create clinic-files || {
+              echo "::error::Could not create the R2 bucket. Enable R2 in the Cloudflare dashboard (R2 Object Storage) and give the token R2 Edit permission."; exit 1; }
+          fi
+
+      - name: Apply database migrations
+        run: $WRANGLER d1 migrations apply clinic-db --remote
+
+      - name: Deploy the Worker
+        id: deploy
+        run: |
+          $WRANGLER deploy | tee deploy.log
+          URL="$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -n1)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Set the first-time setup token
+        env:
+          SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
+        run: printf '%s' "$SETUP_TOKEN" | $WRANGLER secret put SETUP_TOKEN
+
+      - name: Summary
+        run: |
+          {
+            echo "### Clinic API deployed"
+            echo ""
+            echo "API URL: **${{ steps.deploy.outputs.url }}**"
+            echo ""
+            echo "Health check: ${{ steps.deploy.outputs.url }}/api/health"
+          } >> "$GITHUB_STEP_SUMMARY"

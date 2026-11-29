@@ -1,3 +1,13 @@
+# Dr. Moustafa's cardiology clinic
+
+| Part | Folder | Status |
+|---|---|---|
+| **Clinic system API** (patients, visits, prescriptions, card images) | [`api/`](api/README.md) | Phase 1 — backend ready |
+| Clinic system web app (doctor + reception) | — | Phase 2 — next |
+| **Rx Reader** (handwritten card → text with Gemini) | root (`index.html`, `js/`) | Parked; will be reused to import old cards |
+
+---
+
 # Rx Reader
 
 Turn a photo of a handwritten patient follow-up card into structured, **human-reviewed** text.
