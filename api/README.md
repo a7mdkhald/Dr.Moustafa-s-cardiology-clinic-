@@ -37,13 +37,18 @@ Every push that changes `api/` redeploys automatically. New files in `api/migrat
 
 ## Roles
 
-| | Doctor | Reception |
+Role names in the database: `doctor` and `reception` (shown in the app as **Doctor** and **Assistant**).
+
+| | Doctor | Assistant |
 |---|---|---|
-| Register / search / edit patients, edit file numbers | ✓ | ✓ |
+| Register new patients | ✗ | ✓ |
+| Search / edit patients, edit file numbers | ✓ | ✓ |
+| Book appointments, check patients in, cancel | ✗ | ✓ |
+| Mark a patient done (or back to waiting) | ✓ | ✓ |
 | Upload & view card images | ✓ | ✓ |
-| See visit dates, who is due today | ✓ | ✓ |
 | Visits, prescriptions, problems, investigations | ✓ | ✗ |
 | Delete patients / files, manage staff, stats, audit history | ✓ | ✗ |
+| Change a password | own only | own only |
 
 ## Endpoints
 
@@ -83,15 +88,15 @@ cd api
 echo 'SETUP_TOKEN=setup-secret-123' > .dev.vars
 npx wrangler d1 migrations apply clinic-db --local   # local SQLite copy, no Cloudflare account needed
 npx wrangler dev --port 8788
-python3 test/test_api.py                             # 65 end-to-end checks; needs a fresh local DB
+python3 test/test_api.py                             # 76 end-to-end checks; needs a fresh local DB
 ```
 
 ## Today's list (appointments)
 
-- Saving a visit with a **next visit** date books that day automatically ("expected").
-- Saving a visit marks the patient **done** for that day. A walk-in is added automatically.
-- Reception can add anyone to a day (**+ Today**), mark them **arrived** (waiting) or **done**, undo, or cancel.
-- Changing or deleting a visit moves or removes the bookings it made.
+- The **assistant books** appointments: any patient, any date, optionally "here now" (arrived).
+- The doctor's **requested follow-up** (`next_visit` on a visit) does not book anything. It appears on that day's list as "requested by the doctor", and the assistant books it with one click (`requested` in `GET /api/appointments`).
+- Saving a visit marks the patient **done** for that day. If they were not on the list, a walk-in row is added.
+- The assistant moves patients through expected → waiting → done, and can undo or cancel. The doctor can only mark done, or back to waiting.
 
 ## Changing the schema
 

@@ -52,6 +52,7 @@ s, b, _ = call("POST", "/api/auth/login", {"username": "reception", "password": 
 s, b, _ = call("GET", "/api/users", token=REC); check("reception cannot list users", s == 403, b)
 
 # --- patients
+s, b, _ = call("POST", "/api/patients", {"full_name": "Doctor Made"}, DOC); check("doctor cannot register patients (assistant does)", s == 403, b)
 s, b, _ = call("POST", "/api/patients", {"full_name": "أحمد محمد السيد", "age": "٨٥", "sex": "M", "phone": "٠١٢٣٤٥٦٧٨٩٠", "allergies": "Penicillin"}, REC)
 check("reception registers patient (Arabic digits)", s == 201 and b["patient"]["file_no"] == 1 and b["patient"]["phone"] == "01234567890" and b["patient"]["age"] == 85 and b["patient"]["birth_date_estimated"], b)
 P1 = b["patient"]["id"]
@@ -74,7 +75,10 @@ s, b, _ = call("GET", "/api/patients?q=" + urllib.parse.quote("٣٤٥٦"), token
 s, b, _ = call("PATCH", f"/api/patients/{P1}", {"file_no": 2}, REC); check("edit file no to a taken one -> 409", s == 409, b)
 s, b, _ = call("PATCH", f"/api/patients/{P1}", {"file_no": 1042, "phone2": "0100 111 2222"}, REC)
 check("reception edits file number + phone2", s == 200 and b["patient"]["file_no"] == 1042 and b["patient"]["phone2"] == "01001112222", b)
-s, b, _ = call("POST", "/api/patients", {"full_name": "New Person"}, REC); check("auto file no continues after max", b["patient"]["file_no"] == 1043, b)
+s, b, _ = call("POST", "/api/patients", {"full_name": "New Person", "diagnosis": "HTN, DM\nAF on warfarin", "registered_on": "2020-01-15"}, REC)
+check("auto file no continues after max", b["patient"]["file_no"] == 1043, b)
+check("diagnosis + confirmed registration date saved", b["patient"]["diagnosis"].startswith("HTN") and b["patient"]["registered_on"] == "2020-01-15", b)
+s, b, _ = call("GET", f"/api/patients/{b['patient']['id']}", token=DOC); check("patient file says who registered it", b["patient"]["created_by_name"] == "Mona", b)
 
 # --- visits
 visit = {"visit_date": "2026-11-29", "bp_sys": 120, "bp_dia": 70, "pulse": "٧٨", "complaint": "Dyspnea", "assessment": "AF, MR, AR",
@@ -136,10 +140,19 @@ s, b, _ = call("GET", "/api/appointments?date=2026-11-29", token=REC)
 a = [x for x in b["appointments"] if x["patient"]["id"] == P1]
 check("visit day auto-marked done", s == 200 and a and a[0]["status"] == "done" and a[0]["visit_id"] == V1, b)
 s, b, _ = call("GET", "/api/appointments?date=2026-12-13", token=REC)
-a = [x for x in b["appointments"] if x["patient"]["id"] == P1]
-check("next visit auto-booked as scheduled", a and a[0]["status"] == "scheduled", b); APPT = a[0]["id"]
+check("doctor's follow-up is a request, not a booking", not [x for x in b["appointments"] if x["patient"]["id"] == P1] and any(r["id"] == P1 for r in b["requested"]), b)
+s, b, _ = call("POST", "/api/appointments", {"patient_id": P1, "date": "2026-12-13", "status": "scheduled"}, DOC)
+check("doctor cannot book appointments", s == 403 and b["error"]["code"] == "forbidden", b)
+s, b, _ = call("POST", "/api/appointments", {"patient_id": P1, "date": "2026-12-13", "status": "scheduled"}, REC)
+check("assistant books the requested follow-up", s == 201 and b["appointment"]["status"] == "scheduled", b); APPT = b["appointment"]["id"]
+s, b, _ = call("GET", "/api/appointments?date=2026-12-13", token=REC)
+check("booked follow-up leaves the requested list", not any(r["id"] == P1 for r in b["requested"]), b)
 s, b, _ = call("POST", "/api/appointments", {"patient_id": P1, "date": "2026-12-13", "status": "arrived"}, REC)
 check("reception checks patient in (same appointment)", s == 201 and b["appointment"]["id"] == APPT and b["appointment"]["status"] == "arrived" and b["appointment"]["arrived_at"], b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"date": "2026-12-20"}, DOC); check("doctor cannot move appointments", s == 403, b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "cancelled"}, DOC); check("doctor cannot cancel appointments", s == 403, b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "done"}, DOC); check("doctor can mark a patient done", s == 200, b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "arrived"}, REC)
 s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "done"}, REC); check("mark done", s == 200 and b["appointment"]["done_at"], b)
 s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "scheduled"}, REC); check("undo back to scheduled clears times", b["appointment"]["arrived_at"] is None, b)
 s, b, _ = call("GET", "/api/patients?q=1043", token=REC); P3 = b["patients"][0]["id"]
@@ -148,12 +161,11 @@ check("walk-in added to a day as arrived", s == 201 and b["appointment"]["status
 s, b, _ = call("GET", "/api/appointments?date=2026-11-30", token=DOC)
 check("day list has counts", b["counts"]["arrived"] == 1, b)
 s, b, _ = call("POST", f"/api/patients/{P1}/visits", {"visit_date": "2026-12-01", "visit_type": "follow_up", "next_visit": "2027-01-05"}, DOC); V2 = b["visit"]["id"]
-s, b, _ = call("PATCH", f"/api/visits/{V2}", {"next_visit": "2027-01-10"}, DOC)
-s1, b1, _ = call("GET", "/api/appointments?date=2027-01-05", token=DOC); s2, b2, _ = call("GET", "/api/appointments?date=2027-01-10", token=DOC)
-check("changing next visit moves the booking", not b1["appointments"] and b2["appointments"][0]["status"] == "scheduled", (b1, b2))
+s1, b1, _ = call("GET", "/api/appointments?date=2027-01-05", token=DOC)
+check("next visit is listed as requested only", not b1["appointments"] and len(b1["requested"]) == 1, b1)
 s, b, _ = call("DELETE", f"/api/visits/{V2}", token=DOC)
-s1, b1, _ = call("GET", "/api/appointments?date=2027-01-10", token=DOC); s2, b2, _ = call("GET", "/api/appointments?date=2026-12-01", token=DOC)
-check("deleting a visit removes its bookings", not b1["appointments"] and not b2["appointments"], (b1, b2))
+s1, b1, _ = call("GET", "/api/appointments?date=2027-01-05", token=DOC); s2, b2, _ = call("GET", "/api/appointments?date=2026-12-01", token=DOC)
+check("deleting a visit removes its request and its done mark", not b1["requested"] and not b2["appointments"], (b1, b2))
 s, b, _ = call("GET", f"/api/patients/{P1}/appointments?from=2026-12-01", token=REC)
 check("patient upcoming appointments", s == 200 and len(b["appointments"]) == 1, b)
 
@@ -170,6 +182,8 @@ s, b, _ = call("PATCH", f"/api/investigations/{INV}", {"result": "x"}, REC); che
 # --- security
 s, b, _ = call("GET", "/api/patients", token=DOC, origin="https://evil.example"); check("other websites blocked", s == 403, b)
 s, b, h = call("OPTIONS", "/api/patients"); check("CORS preflight", s == 204 and "Authorization" in h.get("Access-Control-Allow-Headers", ""), h)
+s, b, _ = call("PATCH", f"/api/users/{REC_ID}", {"password": "Taken-over-1"}, DOC); check("doctor cannot change another user's password", s == 403 and b["error"]["code"] == "password_self_only", b)
+s, b, _ = call("POST", "/api/auth/password", {"current_password": "Front-desk-1", "new_password": "Front-desk-2"}, REC); check("user changes own password", s == 200 and b["token"], b); REC = b["token"]
 s, b, _ = call("PATCH", f"/api/users/{REC_ID}", {"active": False}, DOC); check("doctor deactivates user", s == 200, b)
 s, b, _ = call("GET", "/api/patients", token=REC); check("deactivated user's session dies", s == 401, b)
 for i in range(8): call("POST", "/api/auth/login", {"username": "dr.moustafa", "password": f"bad{i}"})

@@ -2,6 +2,7 @@
 
 import { HttpError, nowIso, today, uuid, readJson, str, date, oneOf, has } from '../util.js';
 import { auditStmt } from '../audit.js';
+import { requireRole, isDoctor } from '../auth.js';
 import { getPatientOr404 } from './patients.js';
 
 const STATUSES = ['scheduled', 'arrived', 'done', 'cancelled'];
@@ -70,7 +71,15 @@ export async function listAppointments(request, env) {
   ).bind(day).all();
   const counts = { scheduled: 0, arrived: 0, done: 0, cancelled: 0 };
   results.forEach(r => { counts[r.status]++; });
-  return { date: day, counts, appointments: results.map(present) };
+  // Follow-ups the doctor asked for on this day that the assistant has not booked yet.
+  const { results: requested } = await env.DB.prepare(
+    `SELECT p.id, p.full_name, p.file_no, p.phone, MAX(v.visit_date) AS requested_at_visit
+       FROM visits v JOIN patients p ON p.id = v.patient_id
+      WHERE v.next_visit = ? AND v.deleted_at IS NULL AND p.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = v.patient_id AND a.date = v.next_visit)
+      GROUP BY p.id ORDER BY p.file_no`,
+  ).bind(day).all();
+  return { date: day, counts, appointments: results.map(present), requested };
 }
 
 // GET /api/patients/:id/appointments?from=YYYY-MM-DD — this patient's appointments from a date on
@@ -101,6 +110,7 @@ function stampStatus(row, status, now) {
 
 // POST /api/appointments {patient_id, date?, status?, note?} — add to a day's list (or update if already there)
 export async function createAppointment(request, env, { user }) {
+  requireRole(user, 'reception'); // only the assistant books appointments
   const body = await readJson(request);
   const patientId = str(body, 'patient_id', { required: true, max: 64 });
   await getPatientOr404(env, patientId);
@@ -132,6 +142,13 @@ export async function createAppointment(request, env, { user }) {
 export async function updateAppointment(request, env, { user, params }) {
   const before = await getOr404(env, params.id);
   const body = await readJson(request);
+  if (isDoctor(user)) {
+    // The doctor only closes a patient (done) or puts them back to waiting; booking changes belong to the assistant.
+    const onlyStatus = Object.keys(body).every(k => k === 'status');
+    if (!onlyStatus || !['done', 'arrived'].includes(body.status)) {
+      throw new HttpError(403, 'assistant_only', 'Booking changes are made by the assistant');
+    }
+  }
   const now = nowIso();
   const after = { ...before };
   if (has(body, 'status')) stampStatus(after, oneOf(body, 'status', STATUSES), now);

@@ -7,7 +7,7 @@ import {
 import { requireRole, isDoctor } from '../auth.js';
 import { auditStmt } from '../audit.js';
 
-const PATIENT_COLS = 'id, file_no, full_name, phone, phone2, sex, birth_date, birth_date_estimated, address, allergies, notes, created_at, updated_at';
+const PATIENT_COLS = 'id, file_no, full_name, phone, phone2, sex, birth_date, birth_date_estimated, diagnosis, registered_on, address, allergies, notes, created_by, created_at, updated_at';
 
 export async function getPatientOr404(env, id) {
   const p = await env.DB.prepare(`SELECT * FROM patients WHERE id = ? AND deleted_at IS NULL`).bind(id).first();
@@ -42,6 +42,8 @@ function applyFields(target, body, { creating }) {
   set('address', () => str(body, 'address', { max: 300 }));
   set('allergies', () => str(body, 'allergies', { max: 1000 }));
   set('notes', () => str(body, 'notes', { max: 4000 }));
+  set('diagnosis', () => str(body, 'diagnosis', { max: 4000 }));
+  if (creating || has(body, 'registered_on')) target.registered_on = date(body, 'registered_on') || target.registered_on || today();
   // Either an exact birth date, or an age (converted to an estimated birth date).
   if (has(body, 'birth_date') && body.birth_date) {
     target.birth_date = date(body, 'birth_date');
@@ -104,6 +106,7 @@ export async function searchPatients(request, env) {
 
 // POST /api/patients
 export async function createPatient(request, env, { user }) {
+  requireRole(user, 'reception'); // the assistant registers patients
   const body = await readJson(request);
   const p = { id: uuid() };
   applyFields(p, body, { creating: true });
@@ -131,10 +134,10 @@ export async function createPatient(request, env, { user }) {
       await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO patients (id, file_no, full_name, name_search, phone, phone2, sex, birth_date, birth_date_estimated,
-                                 address, allergies, notes, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 address, allergies, notes, diagnosis, registered_on, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(p.id, p.file_no, p.full_name, p.name_search, p.phone, p.phone2, p.sex, p.birth_date, p.birth_date_estimated,
-          p.address, p.allergies, p.notes, p.created_by, p.created_at, p.updated_at),
+          p.address, p.allergies, p.notes, p.diagnosis, p.registered_on, p.created_by, p.created_at, p.updated_at),
         auditStmt(env, user, 'create', 'patient', p.id, null, p),
       ]);
       return { patient: present(p) };
@@ -149,6 +152,10 @@ export async function createPatient(request, env, { user }) {
 export async function getPatient(request, env, { user, params }) {
   const p = await getPatientOr404(env, params.id);
   const out = { patient: present(p) };
+  if (p.created_by) {
+    const u = await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(p.created_by).first();
+    out.patient.created_by_name = u?.name || null;
+  }
   const last = await env.DB.prepare(
     `SELECT id, visit_date, next_visit FROM visits WHERE patient_id = ? AND deleted_at IS NULL
       ORDER BY visit_date DESC, created_at DESC LIMIT 1`,
@@ -198,9 +205,9 @@ export async function updatePatient(request, env, { user, params }) {
   await env.DB.batch([
     env.DB.prepare(
       `UPDATE patients SET file_no = ?, full_name = ?, name_search = ?, phone = ?, phone2 = ?, sex = ?, birth_date = ?,
-              birth_date_estimated = ?, address = ?, allergies = ?, notes = ?, updated_at = ? WHERE id = ?`,
+              birth_date_estimated = ?, address = ?, allergies = ?, notes = ?, diagnosis = ?, registered_on = ?, updated_at = ? WHERE id = ?`,
     ).bind(after.file_no, after.full_name, after.name_search, after.phone, after.phone2, after.sex, after.birth_date,
-      after.birth_date_estimated, after.address, after.allergies, after.notes, after.updated_at, after.id),
+      after.birth_date_estimated, after.address, after.allergies, after.notes, after.diagnosis, after.registered_on, after.updated_at, after.id),
     auditStmt(env, user, 'update', 'patient', after.id, before, after),
   ]);
   return { patient: present(after) };

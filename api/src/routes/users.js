@@ -121,8 +121,8 @@ export async function updateUser(request, env, { user, params }) {
   if (has(body, 'role')) after.role = oneOf(body, 'role', ['doctor', 'reception']);
   if (has(body, 'active')) after.active = body.active ? 1 : 0;
   if (has(body, 'password')) {
-    checkPasswordStrength(body.password);
-    after.password_hash = await hashPassword(body.password);
+    // Passwords are personal: each user changes their own via /api/auth/password.
+    throw new HttpError(403, 'password_self_only', 'Only the account owner can change this password');
   }
   if (params.id === user.id && (after.role !== 'doctor' || !after.active)) {
     throw new HttpError(400, 'cannot_lock_self', 'You cannot remove your own doctor access');
@@ -133,7 +133,7 @@ export async function updateUser(request, env, { user, params }) {
       .bind(after.name, after.role, after.active, after.password_hash, after.updated_at, params.id),
     auditStmt(env, user, 'update', 'user', params.id, before, after),
   ];
-  if (!after.active || has(body, 'password')) stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(params.id));
+  if (!after.active) stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(params.id));
   await env.DB.batch(stmts);
   return { user: publicUser(after) };
 }

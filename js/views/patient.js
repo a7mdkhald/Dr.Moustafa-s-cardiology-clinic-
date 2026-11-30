@@ -6,7 +6,7 @@ import {
   h, clear, fmtDate, fmtDateTime, sexLabel, ageLabel, toast, armed, errorMessage, modal, select, busy, todayLocal,
 } from '../ui.js';
 import { uploadFiles } from '../files.js';
-import { addToList, setAppointmentStatus, statusTag } from './today.js';
+import { bookingModal, setAppointmentStatus, statusTag } from './today.js';
 
 export async function patientView(root, { id }, ctx) {
   const doctor = session.isDoctor;
@@ -22,7 +22,11 @@ export async function patientView(root, { id }, ctx) {
   const reload = () => patientView(root, { id }, ctx);
   const todayAppt = apptRes.appointments.find(a => a.date === today);
   const nextAppt = apptRes.appointments.find(a => a.date > today);
-  const todayBox = todayControls(id, todayAppt, reload);
+  const todayBox = todayControls(p, todayAppt, reload);
+  const fmtReg = p.registered_on ? fmtDate(p.registered_on) : fmtDate(p.created_at);
+  // The doctor's requested follow-up that has not been booked yet (shown to the assistant).
+  const requested = file.summary.next_visit && file.summary.next_visit >= today
+    && !apptRes.appointments.some(a => a.date === file.summary.next_visit) ? file.summary.next_visit : null;
   const filesByInv = {};
   for (const a of attRes.attachments) if (a.investigation_id) (filesByInv[a.investigation_id] ||= []).push(a);
 
@@ -36,30 +40,40 @@ export async function patientView(root, { id }, ctx) {
         h('span', {}, `${t('age')}: ${ageLabel(p)}`),
         h('span', {}, `${t('sex')}: ${sexLabel(p.sex)}`),
         p.phone ? h('span', { dir: 'ltr', class: 'mono' }, '☎ ', p.phone) : null,
-        p.phone2 ? h('span', { dir: 'ltr', class: 'mono' }, '☎ ', p.phone2) : null,
-        p.address ? h('span', { dir: 'auto' }, p.address) : null),
+        p.phone2 ? h('span', { dir: 'ltr', class: 'mono' }, '☎ ', p.phone2) : null),
       h('div', { class: 'ph-meta' },
         h('span', {}, `${t('last_visit')}: ${fmtDate(file.summary.last_visit)}`),
-        nextAppt ? h('span', {}, `${t('next_appt')}: ${fmtDate(nextAppt.date)}`) : h('span', {}, `${t('next_visit')}: ${fmtDate(file.summary.next_visit)}`)),
+        nextAppt ? h('span', {}, `${t('next_appt')}: ${fmtDate(nextAppt.date)}`) : null,
+        h('span', {}, p.created_by_name ? t('registered_by', { d: fmtReg, u: p.created_by_name }) : t('registered_on_only', { d: fmtReg }))),
       todayBox,
-      p.allergies ? h('div', { class: 'badge danger' }, '⚠ ', t('allergy_badge', { a: p.allergies })) : null,
-      p.notes ? h('p', { class: 'muted pre', dir: 'auto' }, p.notes) : null),
+      p.diagnosis ? h('div', { class: 'dx-box' }, h('span', { class: 'dx-label' }, t('diagnosis')), h('div', { class: 'pre', dir: 'auto' }, p.diagnosis)) : null),
     h('div', { class: 'ph-actions' },
       doctor ? h('a', { class: 'btn primary', href: `#/patients/${id}/visits/new` }, '+ ', t('new_visit')) : null,
+      !doctor ? h('button', { class: 'btn primary', type: 'button', onclick: () => bookingModal({ patient: p, onDone: reload }) }, '+ ', t('book')) : null,
       h('a', { class: 'btn', href: `#/patients/${id}/edit` }, t('edit')),
       doctor ? h('button', { class: 'btn ghost', type: 'button', onclick: () => showHistory('patient', id) }, t('history')) : null));
 
   const filesCard = filesSection(id, attRes.attachments, reload);
 
   if (!doctor) {
+    const upcoming = apptRes.appointments.filter(a => a.date >= today);
     clear(root, h('div', { class: 'patient' },
       header,
       h('div', { class: 'cols' },
-        h('div', { class: 'card' }, h('h2', {}, t('visit_dates')),
+        h('div', {},
+          h('div', { class: 'card' },
+            h('h2', {}, t('upcoming')),
+            requested ? h('div', { class: 'requested-line' }, h('span', {}, t('requested_by_doctor', { d: fmtDate(requested) })),
+              h('button', { class: 'btn sm primary', type: 'button', onclick: () => bookingModal({ patient: p, date: requested, onDone: reload }) }, t('book_short'))) : null,
+            upcoming.length ? h('ul', { class: 'day-list' }, upcoming.map(a => h('li', {},
+              statusTag(a.status), h('b', {}, fmtDate(a.date)), a.note ? h('span', { class: 'muted small', dir: 'auto' }, a.note) : null,
+              a.status === 'scheduled' ? h('span', { class: 'row-actions' }, cancelBtn(a, reload)) : null)))
+              : h('p', { class: 'muted' }, t('no_upcoming'))),
+          h('div', { class: 'card' }, h('h2', {}, t('visit_dates')),
           visitsRes.visits.length
             ? h('ul', { class: 'plain' }, visitsRes.visits.map(v => h('li', {}, fmtDate(v.visit_date), ' · ', t(`type_${v.visit_type}`),
                 v.next_visit ? h('span', { class: 'muted' }, ` → ${t('next_visit')}: ${fmtDate(v.next_visit)}`) : null)))
-            : h('p', { class: 'muted' }, t('no_visits'))),
+            : h('p', { class: 'muted' }, t('no_visits')))),
         filesCard)));
     return;
   }
@@ -201,18 +215,33 @@ function invCard(list, filesByInv = {}) {
 
 // ---------- today's list controls ----------
 
-function todayControls(patientId, appt, reload) {
+function todayControls(patient, appt, reload) {
+  const assistant = !session.isDoctor;
   const run = async (btn, fn) => { btn.disabled = true; try { await fn(); reload(); } catch (e) { toast(errorMessage(e), 'error'); btn.disabled = false; } };
   const btn = (label, fn, cls = '') => { const b = h('button', { type: 'button', class: `btn sm ${cls}` }, label); b.addEventListener('click', () => run(b, fn)); return b; };
   if (!appt || appt.status === 'cancelled') {
-    return h('div', { class: 'today-box' }, btn(t('add_today'), () => addToList(patientId)));
+    // Only the assistant adds people to the day's list.
+    return assistant ? h('div', { class: 'today-box' },
+      btn(t('add_today'), () => api.post('/api/appointments', { patient_id: patient.id, date: todayLocal(), status: 'arrived' }))) : null;
   }
-  const next = {
-    scheduled: [btn(t('mark_arrived'), () => setAppointmentStatus(appt.id, 'arrived'), 'primary')],
+  const next = assistant ? {
+    scheduled: [btn(t('mark_arrived'), () => setAppointmentStatus(appt.id, 'arrived'), 'primary'), cancelBtn(appt, reload)],
+    arrived: [btn(t('mark_done'), () => setAppointmentStatus(appt.id, 'done')), btn(t('undo'), () => setAppointmentStatus(appt.id, 'scheduled'), 'ghost')],
+    done: [btn(t('undo'), () => setAppointmentStatus(appt.id, 'arrived'), 'ghost')],
+  }[appt.status] : {
     arrived: [btn(t('mark_done'), () => setAppointmentStatus(appt.id, 'done'))],
     done: [btn(t('undo'), () => setAppointmentStatus(appt.id, 'arrived'), 'ghost')],
-  }[appt.status] || [];
-  return h('div', { class: 'today-box' }, h('span', { class: 'muted small' }, `${t('today_status')}:`), statusTag(appt.status), next);
+  }[appt.status];
+  return h('div', { class: 'today-box' }, h('span', { class: 'muted small' }, `${t('today_status')}:`), statusTag(appt.status), next || null);
+}
+
+function cancelBtn(appt, reload) {
+  const b = h('button', { type: 'button', class: 'btn sm ghost' }, t('cancel_appt'));
+  b.addEventListener('click', async () => {
+    if (!armed(b, t('cancel_appt') + ' ?')) return;
+    try { await setAppointmentStatus(appt.id, 'cancelled'); reload(); } catch (e) { toast(errorMessage(e), 'error'); }
+  });
+  return b;
 }
 
 // ---------- images on an investigation ----------

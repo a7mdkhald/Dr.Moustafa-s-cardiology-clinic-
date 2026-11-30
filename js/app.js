@@ -20,7 +20,7 @@ const ROUTES = [
   ['/setup', setupView, { public: true, bare: true }],
   ['/login', loginView, { public: true, bare: true }],
   ['/', homeView],
-  ['/patients/new', patientFormView],
+  ['/patients/new', patientFormView, { assistant: true }],
   ['/patients/:id/edit', patientFormView],
   ['/patients/:id/visits/new', visitFormView, { doctor: true }],
   ['/patients/:id', patientView],
@@ -56,8 +56,9 @@ function renderHeader(bare) {
   const link = (href, label) => h('a', { href: `#${href}`, class: path === href ? 'active' : '' }, label);
   clear(nav,
     link('/', t('home')),
-    link('/patients/new', t('new_patient')),
+    session.isDoctor ? null : link('/patients/new', t('new_patient')),
     session.isDoctor ? link('/staff', t('staff')) : null,
+    link('/account', t('account')),
   );
   clear(userBox,
     h('a', { href: '#/account', class: 'user-link', title: t('account') }, `${user.name} · ${t(`role_${user.role}`)}`),
@@ -100,6 +101,7 @@ async function route() {
   }
   if (!match.r.opts.public && !session.token) return go('/login');
   if (match.r.opts.doctor && !session.isDoctor) return go('/');
+  if (match.r.opts.assistant && session.user?.role !== 'reception') return go('/');
 
   if (typeof cleanup === 'function') { try { cleanup(); } catch { /* ignore */ } }
   cleanup = null;

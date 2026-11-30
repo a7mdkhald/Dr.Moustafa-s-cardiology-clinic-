@@ -19,10 +19,9 @@ export async function staffView(root) {
     role.addEventListener('change', async () => {
       try { await api.patch(`/api/users/${u.id}`, { role: role.value }); toast(t('saved'), 'ok'); } catch (e) { toast(errorMessage(e), 'error'); reload(); }
     });
-    const reset = h('button', { class: 'btn sm', type: 'button', onclick: () => resetPassword(u) }, t('reset_password'));
     return h('tr', { class: u.active ? '' : 'inactive' },
       h('td', {}, h('b', {}, u.name)), h('td', { dir: 'ltr', class: 'mono' }, u.username), h('td', {}, role),
-      h('td', {}, u.active ? '✓' : '—'), h('td', { class: 'row-actions' }, reset, toggle));
+      h('td', {}, u.active ? '✓' : '—'), h('td', { class: 'row-actions' }, toggle));
   });
 
   const nf = {
@@ -56,6 +55,7 @@ export async function staffView(root) {
   clear(root, h('div', { class: 'stack' },
     h('div', { class: 'card' },
       h('h1', {}, t('staff_title')),
+      h('p', { class: 'muted small' }, t('password_own_hint')),
       h('table', { class: 'table' },
         h('thead', {}, h('tr', {}, [t('full_name'), t('username'), t('role'), t('active'), ''].map(x => h('th', {}, x)))),
         h('tbody', {}, rows))),
@@ -68,21 +68,6 @@ export async function staffView(root) {
         h('div', {}, h('b', {}, stats.counts.attachments), h('span', {}, t('files_count')))),
       bar(t('database'), s.database_bytes, s.database_free_limit_bytes, s.database_used_pct),
       bar(t('images'), s.files_bytes, s.files_free_limit_bytes, s.files_used_pct))));
-
-  function resetPassword(u) {
-    const pw = h('input', { type: 'password', minlength: 8, required: true, dir: 'ltr', autocomplete: 'new-password' });
-    const btn = h('button', { class: 'btn primary', type: 'submit' }, t('save'));
-    const form = h('form', { onsubmit: async e => {
-      e.preventDefault();
-      formError(form, null);
-      await busy(btn, async () => {
-        try { await api.patch(`/api/users/${u.id}`, { password: pw.value }); toast(t('password_changed'), 'ok'); close(); }
-        catch (err) { formError(form, err); }
-      });
-    } }, h('h2', {}, `${t('reset_password')} — ${u.name}`), field(t('new_password'), pw, { hint: t('password_hint') }), h('div', { class: 'actions' }, btn));
-    const close = modal(form);
-    pw.focus();
-  }
 }
 
 export async function accountView(root) {

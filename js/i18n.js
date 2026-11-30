@@ -56,7 +56,7 @@ const STRINGS = {
     visit_saved: 'Visit saved', ctrl_s: 'Ctrl+S to save',
 
     // staff / account
-    staff_title: 'Staff accounts', role: 'Role', role_doctor: 'Doctor', role_reception: 'Reception', active: 'Active',
+    staff_title: 'Staff accounts', role: 'Role', role_doctor: 'Doctor', role_reception: 'Assistant', active: 'Active',
     deactivate: 'Deactivate', activate: 'Activate', reset_password: 'Reset password', new_password: 'New password',
     add_staff: 'Add staff member', change_password: 'Change my password', current_password: 'Current password',
     password_changed: 'Password changed', storage: 'Storage', database: 'Database', images: 'Images',
@@ -74,6 +74,19 @@ const STRINGS = {
     walk_in: 'walk-in',
     // investigation files
     attach: '📎 Attach', n_files: '{n} file(s)', files_selected: '{n} to upload', uploading_short: 'Uploading…',
+
+    // roles & booking (v3)
+    diagnosis: 'Diagnosis', diagnosis_hint: 'Anything about the patient: diagnosis, chronic diseases, allergies, notes…',
+    registered_on: 'Registration date', registered_by: 'Registered {d} by {u}', registered_on_only: 'Registered {d}',
+    add_today_now: "Add to today's list (the patient is here now)",
+    book: 'Book appointment', book_short: 'Book', booked: 'Appointment booked', arrived_now: 'The patient is here now',
+    note: 'Note', choose_patient: 'Patient', search_patient_ph: 'Name, file number or phone…', change: 'Change',
+    requested_title: 'Follow-ups requested by the doctor', requested_by_doctor: 'Doctor asked for a follow-up on {d}',
+    upcoming: 'Upcoming appointments', no_upcoming: 'No upcoming appointments.',
+    prev_day: 'Previous day', next_day: 'Next day', go_today: 'Today', patients: 'Patients',
+    queue_title: 'Patients today', requested_followup: 'Requested follow-up', requested_followup_hint: 'The assistant will book this appointment',
+    err_assistant_only: 'Appointments are booked by the assistant', err_password_self_only: 'Each person changes their own password from “Account”',
+    password_own_hint: 'Each staff member changes their own password from “Account”.',
   },
   ar: {
     app_name: 'العيادة', home: 'الرئيسية', new_patient: 'مريض جديد', staff: 'الموظفين', account: 'حسابي', logout: 'خروج',
@@ -124,7 +137,7 @@ const STRINGS = {
     save_print: 'حفظ وطباعة', in_1w: '+أسبوع', in_2w: '+أسبوعين', in_1m: '+شهر', in_3m: '+3 شهور',
     visit_saved: 'تم حفظ الزيارة', ctrl_s: 'Ctrl+S للحفظ',
 
-    staff_title: 'حسابات الموظفين', role: 'الدور', role_doctor: 'طبيب', role_reception: 'استقبال', active: 'نشط',
+    staff_title: 'حسابات الموظفين', role: 'الدور', role_doctor: 'طبيب', role_reception: 'المساعدة', active: 'نشط',
     deactivate: 'إيقاف', activate: 'تفعيل', reset_password: 'تغيير كلمة المرور', new_password: 'كلمة المرور الجديدة',
     add_staff: 'إضافة موظف', change_password: 'تغيير كلمة المرور الخاصة بي', current_password: 'كلمة المرور الحالية',
     password_changed: 'تم تغيير كلمة المرور', storage: 'المساحة', database: 'قاعدة البيانات', images: 'الصور',
@@ -139,6 +152,18 @@ const STRINGS = {
     next_appt: 'الموعد القادم', today_status: 'اليوم', arrived_time: 'حضر {t}', done_time: 'انتهى {t}',
     walk_in: 'بدون موعد',
     attach: '📎 إرفاق', n_files: '{n} ملف', files_selected: '{n} للرفع', uploading_short: 'جارٍ الرفع…',
+
+    diagnosis: 'التشخيص', diagnosis_hint: 'أي معلومات عن المريض: التشخيص، الأمراض المزمنة، الحساسية، ملاحظات…',
+    registered_on: 'تاريخ التسجيل', registered_by: 'سُجّل في {d} بواسطة {u}', registered_on_only: 'سُجّل في {d}',
+    add_today_now: 'إضافة إلى قائمة اليوم (المريض موجود الآن)',
+    book: 'حجز موعد', book_short: 'حجز', booked: 'تم حجز الموعد', arrived_now: 'المريض حضر الآن',
+    note: 'ملاحظة', choose_patient: 'المريض', search_patient_ph: 'الاسم أو رقم الملف أو التليفون…', change: 'تغيير',
+    requested_title: 'متابعات طلبها الطبيب', requested_by_doctor: 'الطبيب طلب متابعة يوم {d}',
+    upcoming: 'المواعيد القادمة', no_upcoming: 'لا توجد مواعيد قادمة.',
+    prev_day: 'اليوم السابق', next_day: 'اليوم التالي', go_today: 'اليوم', patients: 'المرضى',
+    queue_title: 'مرضى اليوم', requested_followup: 'المتابعة المطلوبة', requested_followup_hint: 'المساعدة ستقوم بحجز الموعد',
+    err_assistant_only: 'حجز المواعيد من اختصاص المساعدة', err_password_self_only: 'كل شخص يغيّر كلمة المرور الخاصة به من «حسابي»',
+    password_own_hint: 'كل موظف يغيّر كلمة المرور الخاصة به من «حسابي».',
 
     err_bad_credentials: 'اسم المستخدم أو كلمة المرور غير صحيحة', err_too_many_attempts: 'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة.',
     err_forbidden: 'ليس لديك صلاحية لهذا الإجراء', err_weak_password: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل',

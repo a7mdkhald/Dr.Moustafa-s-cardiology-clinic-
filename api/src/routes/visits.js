@@ -4,7 +4,7 @@ import { HttpError, nowIso, today, uuid, readJson, str, int, num, date, oneOf, h
 import { requireRole, isDoctor } from '../auth.js';
 import { auditStmt } from '../audit.js';
 import { getPatientOr404, currentMeds } from './patients.js';
-import { bookNextVisitStmt, completeByVisitStmt, unlinkVisitStmts } from './appointments.js';
+import { completeByVisitStmt, unlinkVisitStmts } from './appointments.js';
 
 const VISIT_TYPES = ['new', 'follow_up', 'consult', 'old_record'];
 const RX_STATUS = ['new', 'continued', 'changed', 'stopped'];
@@ -139,7 +139,6 @@ export async function createVisit(request, env, { user, params }) {
     ...inv.map(i => invInsert(env, user, v.patient_id, v.id, i)),
     env.DB.prepare('UPDATE patients SET updated_at = ? WHERE id = ?').bind(now, v.patient_id),
     ...(v.visit_type !== 'old_record' ? [completeByVisitStmt(env, user, v.patient_id, v.visit_date, v.id)] : []),
-    ...(v.next_visit ? [bookNextVisitStmt(env, user, v.patient_id, v.next_visit, v.id)] : []),
     auditStmt(env, user, 'create', 'visit', v.id, null, { ...v, rx_items: rx, investigations: inv }),
   ]);
   return { visit: await loadVisitDetails(env, v) };
@@ -164,12 +163,11 @@ export async function updateVisit(request, env, { user, params }) {
     stmts.push(env.DB.prepare('DELETE FROM rx_items WHERE visit_id = ?').bind(after.id));
     stmts.push(...after.rx_items.map(r => rxInsert(env, after.id, r)));
   }
-  const nextChanged = after.next_visit !== before.next_visit;
+  // The requested follow-up (next_visit) is only a request; the assistant books it. Only the "done" mark follows the visit date.
   const dateChanged = after.visit_date !== before.visit_date || after.visit_type !== before.visit_type;
-  if (nextChanged || dateChanged) {
-    stmts.push(...unlinkVisitStmts(env, after.id, { nextVisit: nextChanged, completed: dateChanged }));
-    if (dateChanged && after.visit_type !== 'old_record') stmts.push(completeByVisitStmt(env, user, after.patient_id, after.visit_date, after.id));
-    if (nextChanged && after.next_visit) stmts.push(bookNextVisitStmt(env, user, after.patient_id, after.next_visit, after.id));
+  if (dateChanged) {
+    stmts.push(...unlinkVisitStmts(env, after.id, { nextVisit: false, completed: true }));
+    if (after.visit_type !== 'old_record') stmts.push(completeByVisitStmt(env, user, after.patient_id, after.visit_date, after.id));
   }
   stmts.push(auditStmt(env, user, 'update', 'visit', after.id, before, after));
   await env.DB.batch(stmts);
@@ -183,7 +181,7 @@ export async function deleteVisit(request, env, { user, params }) {
   const at = nowIso();
   await env.DB.batch([
     env.DB.prepare('UPDATE visits SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(at, at, before.id),
-    ...unlinkVisitStmts(env, before.id),
+    ...unlinkVisitStmts(env, before.id, { nextVisit: false, completed: true }),
     auditStmt(env, user, 'delete', 'visit', before.id, before, null),
   ]);
   return { ok: true };

@@ -111,7 +111,7 @@ textarea { resize: vertical; }
 .auth-brand { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
 
 /* ---------- home ---------- */
-.home { display: grid; grid-template-columns: 1fr 430px; gap: 16px; align-items: start; }
+.home { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .search-row { display: flex; gap: 10px; margin-bottom: 14px; }
 .search-input { font-size: 18px; padding: 14px 16px; border-radius: 12px; border: 2px solid var(--line); }
 .search-input:focus { border-color: var(--brand); }
@@ -256,7 +256,7 @@ textarea { resize: vertical; }
 .tag.st-done { background: #dff1e3; color: var(--ok); }
 .tag.st-cancelled { background: #eef1f0; color: var(--muted); }
 .today-box { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
-.home .side .card.today { position: sticky; top: 70px; }
+
 
 /* ---------- investigation images ---------- */
 .tag.inv-echo { background: #fde8ef; color: #8a1d43; }
@@ -267,3 +267,36 @@ textarea { resize: vertical; }
 .mini-thumb { width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #f4f4f4; cursor: pointer; font-size: 10px; font-weight: 700; color: var(--danger); }
 .mini-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .attach-btn { padding: 2px 8px; }
+
+/* ---------- v3: day board, booking, patient list, diagnosis ---------- */
+.board-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.board-head h2 { margin: 0; }
+.day-nav { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.board-head > .btn.primary { margin-inline-start: 4px; }
+.board .day-list li { padding: 10px 8px; border-bottom: 1px solid #f0f2f1; }
+.pname { font-weight: 600; }
+.requested { margin-top: 14px; padding-top: 10px; border-top: 2px dashed #e6c84d; }
+.requested h3 { font-size: 14px; margin: 0 0 6px; color: var(--warn); }
+.requested-line { display: flex; gap: 10px; align-items: center; background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.requested-line .btn { margin-inline-start: auto; }
+
+.patient-list { list-style: none; margin: 0; padding: 0; }
+.patient-list li { display: flex; gap: 10px; align-items: center; padding: 9px 6px; border-bottom: 1px solid #f0f2f1; cursor: pointer; border-radius: 8px; }
+.patient-list li:hover, .patient-list li:focus { background: var(--brand-soft); outline: none; }
+.patient-list .sub, .day-list .sub { display: block; }
+
+.booking { min-width: min(440px, 90vw); }
+.picker input[type=search] { margin-bottom: 6px; }
+.pick-list { list-style: none; margin: 0 0 6px; padding: 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.pick-list li { display: flex; gap: 8px; align-items: center; padding: 8px; cursor: pointer; }
+.pick-list li:hover, .pick-list li:focus { background: var(--brand-soft); outline: none; }
+.chosen { display: flex; gap: 10px; align-items: center; padding: 8px 10px; background: #f4f7f6; border: 1px solid var(--line); border-radius: 8px; }
+.chosen .link-btn { margin-inline-start: auto; }
+.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-weight: 600; cursor: pointer; }
+.check input { width: auto; }
+.add-today { background: var(--brand-soft); color: var(--brand); padding: 10px 12px; border-radius: 9px; }
+
+.dx-box { margin-top: 10px; background: #fff8e1; border: 1px solid #f0dc9a; border-radius: 10px; padding: 8px 12px; }
+.dx-label { display: block; font-size: 12px; font-weight: 700; color: var(--warn); margin-bottom: 2px; }
+.form-head .dx-box { margin-top: 0; flex-basis: 100%; }
+.patient-form textarea[name=diagnosis] { min-height: 110px; }

@@ -10,10 +10,11 @@
 
 Live at `https://a7mdkhald.github.io/Dr.Moustafa-s-cardiology-clinic-/` (GitHub Pages, branch `main`, root).
 
-- **First run:** the app opens a one-time setup screen. Enter the `SETUP_TOKEN` secret and create the doctor's account. Then go to **Staff** to add the reception account.
+- **First run:** the app opens a one-time setup screen. Enter the `SETUP_TOKEN` secret and create the doctor's account. Then go to **Staff** to add the assistant's account.
 - **Settings to edit** are in [`js/config.js`](js/config.js): `API_URL` (the clinic API address) and the clinic letterhead used on printed prescriptions (doctor name, title, address, phone).
-- **Doctor:** search, register patients, patient file (problem list, current medications, BP trend, investigations, card images), add/edit visits with **Copy last prescription**, print prescriptions (A5/A4), staff accounts and storage usage.
-- **Reception:** search, register and edit patients (including file numbers), upload old card images, see who is due today. No clinical notes.
+- **Assistant:** registers patients (name, phones, age, one free-text **diagnosis** box, confirmed registration date), books appointments for any day, checks patients in (waiting) and out (done), books the follow-ups the doctor requested, uploads old card images. No clinical notes.
+- **Doctor:** sees today's waiting patients and starts their visits; patient file (diagnosis, problem list, current medications, BP trend, investigations with echo/lab images, card images); visits with **Copy last prescription** and a requested follow-up date; prints prescriptions (A5/A4); manages staff accounts.
+- **Passwords:** everyone changes only their own (**Account**). To lock someone out, the doctor deactivates their account.
 - **Keyboard:** `/` jumps to search, `Enter` opens the first result, `Ctrl+S` saves a visit.
 
 Patient data is never stored in this repository. It lives only in the Cloudflare D1 database and R2 bucket behind the login.
