@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f5c4d">
+  <title>Rx Reader — handwritten prescription to text</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">℞</span>
+      <div>
+        <h1>Rx Reader</h1>
+        <p class="sub">Handwritten patient card → reviewed text</p>
+      </div>
+    </div>
+    <span id="keyStatus" class="pill pill-warn">No API key</span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="camera" role="tab">📷 Camera</button>
+    <button class="tab" data-tab="review" role="tab">✍️ Review <span id="reviewBadge" class="badge" hidden>0</span></button>
+    <button class="tab" data-tab="settings" role="tab">⚙️ Settings</button>
+  </nav>
+
+  <main>
+    <!-- ============ CAMERA TAB ============ -->
+    <section id="tab-camera" class="panel active">
+      <div id="camStep-capture" class="card">
+        <h2>1 · Capture the card</h2>
+        <p class="hint">Hold the phone flat over the card, fill the frame, avoid shadows and glare.</p>
+        <div class="video-wrap">
+          <video id="video" playsinline muted></video>
+          <div class="frame-guide" aria-hidden="true"></div>
+          <div id="camPlaceholder" class="cam-placeholder">Camera is off</div>
+        </div>
+        <div class="row">
+          <button id="btnStartCam" class="btn">Start camera</button>
+          <button id="btnSnap" class="btn primary" disabled>Take photo</button>
+        </div>
+        <div class="row">
+          <label class="btn ghost file-btn">
+            Use phone camera app
+            <input id="fileCapture" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+          <label class="btn ghost file-btn">
+            Upload from gallery
+            <input id="fileUpload" type="file" accept="image/*" hidden>
+          </label>
+        </div>
+        <p class="hint small">Tip: the phone camera app usually gives a sharper photo than the in-page camera.</p>
+      </div>
+
+      <div id="camStep-redact" class="card" hidden>
+        <h2>2 · Check the photo</h2>
+        <p class="hint">Rotate it if needed so the text is upright. <span class="small">(Optional: drag on the photo to hide an area.)</span></p>
+        <div class="canvas-wrap">
+          <canvas id="redactCanvas"></canvas>
+        </div>
+        <div class="row wrap">
+          <button id="btnRotate" class="btn ghost">↻ Rotate</button>
+          <button id="btnUndoBox" class="btn ghost">Undo box</button>
+          <button id="btnClearBoxes" class="btn ghost">Clear boxes</button>
+          <button id="btnRetake" class="btn ghost">Retake</button>
+        </div>
+        <div class="row">
+          <button id="btnConvert" class="btn primary big">Convert to text →</button>
+        </div>
+        <div id="convertStatus" class="status" hidden></div>
+      </div>
+    </section>
+
+    <!-- ============ REVIEW TAB ============ -->
+    <section id="tab-review" class="panel">
+      <div class="review-layout">
+        <aside class="card record-list">
+          <h2>Records</h2>
+          <div class="filter row">
+            <select id="filterStatus">
+              <option value="all">All</option>
+              <option value="needs_review" selected>Needs review</option>
+              <option value="approved">Approved</option>
+            </select>
+          </div>
+          <ul id="recordList"></ul>
+          <p id="emptyList" class="hint">No records yet. Take a photo in the Camera tab.</p>
+        </aside>
+
+        <div id="reviewEditor" class="card editor" hidden>
+          <div class="editor-head">
+            <h2 id="editorTitle">Review</h2>
+            <span id="editorStatus" class="pill"></span>
+          </div>
+          <div id="uncertainSummary" class="alert" hidden></div>
+
+          <div class="split">
+            <div class="image-pane">
+              <div class="zoom-controls row">
+                <button id="btnZoomOut" class="btn ghost sm">−</button>
+                <span id="zoomLabel">100%</span>
+                <button id="btnZoomIn" class="btn ghost sm">+</button>
+              </div>
+              <div class="image-scroll"><img id="reviewImage" alt="Captured card"></div>
+            </div>
+
+            <form id="reviewForm" class="form-pane" autocomplete="off">
+              <fieldset>
+                <legend>Patient</legend>
+                <div class="grid2">
+                  <label>Name <input name="name" dir="auto"></label>
+                  <label>Phone <input name="phone" dir="ltr" inputmode="tel"></label>
+                </div>
+                <div class="grid3">
+                  <label>Age <input name="age"></label>
+                  <label>Sex <input name="sex"></label>
+                  <label>First date <input name="date"></label>
+                </div>
+                <label>Diagnoses / history <small>(one per line)</small>
+                  <textarea name="diagnoses" rows="3" dir="auto"></textarea>
+                </label>
+              </fieldset>
+
+              <div id="visits"></div>
+              <button type="button" id="btnAddVisit" class="btn ghost sm">+ Add visit</button>
+
+              <fieldset>
+                <legend>Full transcription</legend>
+                <textarea name="full_text" rows="10" dir="auto" class="mono"></textarea>
+              </fieldset>
+
+              <div class="row wrap sticky-actions">
+                <button type="button" id="btnSave" class="btn">Save draft</button>
+                <button type="button" id="btnApprove" class="btn primary">✓ Approve</button>
+                <button type="button" id="btnReconvert" class="btn ghost">Re-run AI</button>
+                <button type="button" id="btnExportJson" class="btn ghost">JSON</button>
+                <button type="button" id="btnExportCsv" class="btn ghost">CSV</button>
+                <button type="button" id="btnCopy" class="btn ghost">Copy text</button>
+                <button type="button" id="btnDelete" class="btn danger">Delete</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <datalist id="drugList"></datalist>
+    </section>
+
+    <!-- ============ SETTINGS TAB ============ -->
+    <section id="tab-settings" class="panel">
+      <div class="card">
+        <h2>AI connection</h2>
+        <div id="proxyInfo" class="alert"></div>
+        <label id="pwLabel">Clinic password <small>(only if the clinic server has one — entered once per device)</small>
+          <input id="appPassword" type="password" autocomplete="off">
+        </label>
+        <details id="ownKeyBox">
+          <summary>Use my own Gemini key instead (optional)</summary>
+          <p class="hint small">Overrides the clinic server on this device only. Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio → API keys</a>.</p>
+          <label>Gemini API key
+            <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off">
+          </label>
+          <label class="check"><input id="rememberKey" type="checkbox" checked> Remember key on this device</label>
+        </details>
+        <label>Model
+          <div class="row">
+            <select id="modelSelect"></select>
+            <button id="btnLoadModels" class="btn ghost sm" type="button">Load models</button>
+          </div>
+        </label>
+        <div class="row">
+          <button id="btnSaveSettings" class="btn primary">Save settings</button>
+          <button id="btnTestKey" class="btn ghost">Test connection</button>
+        </div>
+        <div id="settingsStatus" class="status" hidden></div>
+        <label>Fallback models <small>(used when the main model is overloaded — comma-separated; leave empty for automatic)</small>
+          <input id="fallbackModels" placeholder="automatic: other Flash models available to your key">
+        </label>
+        <div class="alert warn small">
+          Testing note: on the free tier Google may use the images to improve its products. Switch the key's project to paid billing before real patient use.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="editor-head">
+          <h2>API traffic</h2>
+          <button id="btnClearLog" class="btn ghost sm" type="button">Clear log</button>
+        </div>
+        <p class="hint">Every call to Gemini from this device: model, result, latency and tokens.</p>
+        <div id="trafficSummary" class="traffic-summary"></div>
+        <div class="table-scroll">
+          <table class="traffic">
+            <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Latency</th><th>Tokens in/out</th><th>Note</th></tr></thead>
+            <tbody id="trafficRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Drug dictionary</h2>
+        <p class="hint">Known drug names (one per line). They are given to the AI as hints and used to suggest corrections in Review. Names you approve are added automatically.</p>
+        <textarea id="drugDict" rows="10" class="mono"></textarea>
+        <div class="row">
+          <button id="btnSaveDict" class="btn">Save dictionary</button>
+          <button id="btnResetDict" class="btn ghost">Reset to defaults</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Data on this device</h2>
+        <p class="hint">Records and photos are kept in this browser only (IndexedDB). Nothing is uploaded to GitHub.</p>
+        <div class="row wrap">
+          <button id="btnExportAll" class="btn ghost">Export all (JSON)</button>
+          <label class="btn ghost file-btn">Import JSON<input id="importFile" type="file" accept="application/json" hidden></label>
+          <button id="btnWipe" class="btn danger">Delete all data</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <template id="visitTpl">
+    <fieldset class="visit">
+      <legend>
+        <span class="visit-title">Visit</span>
+        <label class="check inline"><input type="checkbox" data-f="crossed_out"> crossed out</label>
+        <button type="button" class="btn danger sm btnRemoveVisit">Remove</button>
+      </legend>
+      <div class="grid3">
+        <label>Date <input data-f="date"></label>
+        <label>BP <input data-f="bp"></label>
+        <label>Investigations <input data-f="investigations" dir="auto"></label>
+      </div>
+      <label>Notes / findings <textarea data-f="notes" rows="2" dir="auto"></textarea></label>
+      <table class="meds">
+        <thead><tr><th>Drug</th><th>Dose</th><th>Frequency</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="btn ghost sm btnAddMed">+ Add drug</button>
+    </fieldset>
+  </template>
+
+  <template id="medTpl">
+    <tr class="med">
+      <td>
+        <input data-m="name" list="drugList">
+        <div class="suggest" hidden></div>
+        <div class="raw" hidden></div>
+      </td>
+      <td><input data-m="dose"></td>
+      <td><input data-m="frequency"></td>
+      <td><button type="button" class="btn danger sm btnRemoveMed" title="Remove">✕</button></td>
+    </tr>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

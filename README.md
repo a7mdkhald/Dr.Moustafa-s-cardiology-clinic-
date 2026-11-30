@@ -2,9 +2,21 @@
 
 | Part | Folder | Status |
 |---|---|---|
-| **Clinic system API** (patients, visits, prescriptions, card images) | [`api/`](api/README.md) | Phase 1 — backend ready |
-| Clinic system web app (doctor + reception) | — | Phase 2 — next |
-| **Rx Reader** (handwritten card → text with Gemini) | root (`index.html`, `js/`) | Parked; will be reused to import old cards |
+| **Clinic web app** (doctor + reception, Arabic/English) | root (`index.html`, `js/`, `css/`) | Phase 2 — ready |
+| **Clinic API** (patients, visits, prescriptions, card images) | [`api/`](api/README.md) | Phase 1 — live on Cloudflare |
+| **Rx Reader** (handwritten card → text with Gemini) | [`rx-reader/`](rx-reader/) | Parked; will be reused to import old cards |
+
+## Clinic web app
+
+Live at `https://a7mdkhald.github.io/Dr.Moustafa-s-cardiology-clinic-/` (GitHub Pages, branch `main`, root).
+
+- **First run:** the app opens a one-time setup screen. Enter the `SETUP_TOKEN` secret and create the doctor's account. Then go to **Staff** to add the reception account.
+- **Settings to edit** are in [`js/config.js`](js/config.js): `API_URL` (the clinic API address) and the clinic letterhead used on printed prescriptions (doctor name, title, address, phone).
+- **Doctor:** search, register patients, patient file (problem list, current medications, BP trend, investigations, card images), add/edit visits with **Copy last prescription**, print prescriptions (A5/A4), staff accounts and storage usage.
+- **Reception:** search, register and edit patients (including file numbers), upload old card images, see who is due today. No clinical notes.
+- **Keyboard:** `/` jumps to search, `Enter` opens the first result, `Ctrl+S` saves a visit.
+
+Patient data is never stored in this repository. It lives only in the Cloudflare D1 database and R2 bucket behind the login.
 
 ---
 
