@@ -131,6 +131,42 @@ check("stats with storage usage", s == 200 and b["counts"]["patients"] == 3 and 
 s, b, _ = call("GET", f"/api/audit?entity=patient&id={P1}", token=DOC)
 check("audit trail: create + update", [h["action"] for h in b["history"]] == ["update", "create"] and b["history"][0]["before"]["file_no"] == 1 and b["history"][0]["after"]["file_no"] == 1042, b)
 
+# --- appointments (today's list)
+s, b, _ = call("GET", "/api/appointments?date=2026-11-29", token=REC)
+a = [x for x in b["appointments"] if x["patient"]["id"] == P1]
+check("visit day auto-marked done", s == 200 and a and a[0]["status"] == "done" and a[0]["visit_id"] == V1, b)
+s, b, _ = call("GET", "/api/appointments?date=2026-12-13", token=REC)
+a = [x for x in b["appointments"] if x["patient"]["id"] == P1]
+check("next visit auto-booked as scheduled", a and a[0]["status"] == "scheduled", b); APPT = a[0]["id"]
+s, b, _ = call("POST", "/api/appointments", {"patient_id": P1, "date": "2026-12-13", "status": "arrived"}, REC)
+check("reception checks patient in (same appointment)", s == 201 and b["appointment"]["id"] == APPT and b["appointment"]["status"] == "arrived" and b["appointment"]["arrived_at"], b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "done"}, REC); check("mark done", s == 200 and b["appointment"]["done_at"], b)
+s, b, _ = call("PATCH", f"/api/appointments/{APPT}", {"status": "scheduled"}, REC); check("undo back to scheduled clears times", b["appointment"]["arrived_at"] is None, b)
+s, b, _ = call("GET", "/api/patients?q=1043", token=REC); P3 = b["patients"][0]["id"]
+s, b, _ = call("POST", "/api/appointments", {"patient_id": P3, "date": "2026-11-30"}, REC)
+check("walk-in added to a day as arrived", s == 201 and b["appointment"]["status"] == "arrived", b)
+s, b, _ = call("GET", "/api/appointments?date=2026-11-30", token=DOC)
+check("day list has counts", b["counts"]["arrived"] == 1, b)
+s, b, _ = call("POST", f"/api/patients/{P1}/visits", {"visit_date": "2026-12-01", "visit_type": "follow_up", "next_visit": "2027-01-05"}, DOC); V2 = b["visit"]["id"]
+s, b, _ = call("PATCH", f"/api/visits/{V2}", {"next_visit": "2027-01-10"}, DOC)
+s1, b1, _ = call("GET", "/api/appointments?date=2027-01-05", token=DOC); s2, b2, _ = call("GET", "/api/appointments?date=2027-01-10", token=DOC)
+check("changing next visit moves the booking", not b1["appointments"] and b2["appointments"][0]["status"] == "scheduled", (b1, b2))
+s, b, _ = call("DELETE", f"/api/visits/{V2}", token=DOC)
+s1, b1, _ = call("GET", "/api/appointments?date=2027-01-10", token=DOC); s2, b2, _ = call("GET", "/api/appointments?date=2026-12-01", token=DOC)
+check("deleting a visit removes its bookings", not b1["appointments"] and not b2["appointments"], (b1, b2))
+s, b, _ = call("GET", f"/api/patients/{P1}/appointments?from=2026-12-01", token=REC)
+check("patient upcoming appointments", s == 200 and len(b["appointments"]) == 1, b)
+
+# --- images on investigations
+s, b, _ = call("GET", f"/api/visits/{V1}", token=DOC); INV = b["visit"]["investigations"][0]["id"]
+check("investigations keep entry order", [i["name"] for i in b["visit"]["investigations"]] == ["Echo", "Hb"], b["visit"]["investigations"])
+s, b, _ = call("POST", f"/api/patients/{P1}/attachments?investigation_id={INV}", token=DOC, raw=img, ctype="image/jpeg")
+check("image attached to investigation", s == 201 and b["attachment"]["investigation_id"] == INV and b["attachment"]["visit_id"] == V1 and b["attachment"]["kind"] == "report", b)
+s, b, _ = call("POST", f"/api/patients/{P3}/attachments?investigation_id={INV}", token=DOC, raw=img, ctype="image/jpeg")
+check("investigation of another patient rejected", s == 400, b)
+s, b, _ = call("PATCH", f"/api/investigations/{INV}", {"result": "EF 55%"}, DOC); check("edit investigation in place", s == 200 and b["investigation"]["result"] == "EF 55%", b)
+s, b, _ = call("PATCH", f"/api/investigations/{INV}", {"result": "x"}, REC); check("reception cannot edit investigations", s == 403, b)
+
 # --- security
 s, b, _ = call("GET", "/api/patients", token=DOC, origin="https://evil.example"); check("other websites blocked", s == 403, b)
 s, b, h = call("OPTIONS", "/api/patients"); check("CORS preflight", s == 204 and "Authorization" in h.get("Access-Control-Allow-Headers", ""), h)

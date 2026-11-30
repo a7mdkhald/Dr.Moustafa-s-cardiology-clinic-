@@ -24,9 +24,9 @@ export async function printView(root, { visitId }, { go }) {
   const drugs = (visit.rx_items || []).filter(r => r.status !== 'stopped');
   const sheet = h('div', { class: `rx-sheet ${size}` },
     h('header', { class: 'rx-letterhead', dir: 'ltr' },
-      h('div', { class: 'lh-en', dir: 'ltr' }, h('b', {}, CLINIC.doctor.en), h('div', {}, CLINIC.title.en), h('div', { class: 'small' }, CLINIC.name.en)),
+      h('div', { class: 'lh-en', dir: 'ltr' }, h('b', {}, CLINIC.doctor.en), h('div', {}, CLINIC.title.en), h('div', { class: 'small' }, CLINIC.clinic.en)),
       h('div', { class: 'lh-logo' }, '♥'),
-      h('div', { class: 'lh-ar', dir: 'rtl' }, h('b', {}, CLINIC.doctor.ar), h('div', {}, CLINIC.title.ar), h('div', { class: 'small' }, CLINIC.name.ar))),
+      h('div', { class: 'lh-ar', dir: 'rtl' }, h('b', {}, CLINIC.doctor.ar), h('div', {}, CLINIC.title.ar), h('div', { class: 'small' }, CLINIC.clinic.ar))),
     h('div', { class: 'rx-patient' },
       h('div', {}, h('span', { class: 'lbl' }, `${t('patient')}: `), h('b', { dir: 'auto' }, patient.full_name)),
       h('div', {}, h('span', { class: 'lbl' }, `${t('age')}: `), ageLabel(patient)),

@@ -7,7 +7,7 @@ import { h, clear, field, formError, busy, toast } from '../ui.js';
 function shell(title, hint, form) {
   return h('div', { class: 'auth-wrap' },
     h('div', { class: 'card auth-card' },
-      h('div', { class: 'auth-brand' }, h('span', { class: 'logo big' }, '♥'), h('div', {}, h('b', {}, CLINIC.name[lang()]), h('div', { class: 'muted' }, CLINIC.doctor[lang()]))),
+      h('div', { class: 'auth-brand' }, h('span', { class: 'logo big' }, '♥'), h('div', {}, h('b', {}, CLINIC.name[lang()]), h('div', { class: 'muted' }, CLINIC.clinic[lang()]))),
       h('h1', {}, title),
       hint ? h('p', { class: 'muted' }, hint) : null,
       form));

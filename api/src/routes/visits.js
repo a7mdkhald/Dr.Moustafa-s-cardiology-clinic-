@@ -4,6 +4,7 @@ import { HttpError, nowIso, today, uuid, readJson, str, int, num, date, oneOf, h
 import { requireRole, isDoctor } from '../auth.js';
 import { auditStmt } from '../audit.js';
 import { getPatientOr404, currentMeds } from './patients.js';
+import { bookNextVisitStmt, completeByVisitStmt, unlinkVisitStmts } from './appointments.js';
 
 const VISIT_TYPES = ['new', 'follow_up', 'consult', 'old_record'];
 const RX_STATUS = ['new', 'continued', 'changed', 'stopped'];
@@ -78,7 +79,7 @@ async function loadVisitDetails(env, visit) {
     'SELECT id, drug_id, drug_name, dose, frequency, duration, instructions, status FROM rx_items WHERE visit_id = ? ORDER BY position',
   ).bind(visit.id).all();
   const { results: inv } = await env.DB.prepare(
-    'SELECT id, type, name, result, unit, done_on FROM investigations WHERE visit_id = ? AND deleted_at IS NULL ORDER BY created_at',
+    'SELECT id, type, name, result, unit, done_on FROM investigations WHERE visit_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid',
   ).bind(visit.id).all();
   return { ...visit, rx_items: rx, investigations: inv };
 }
@@ -137,6 +138,8 @@ export async function createVisit(request, env, { user, params }) {
     ...rx.map(r => rxInsert(env, v.id, r)),
     ...inv.map(i => invInsert(env, user, v.patient_id, v.id, i)),
     env.DB.prepare('UPDATE patients SET updated_at = ? WHERE id = ?').bind(now, v.patient_id),
+    ...(v.visit_type !== 'old_record' ? [completeByVisitStmt(env, user, v.patient_id, v.visit_date, v.id)] : []),
+    ...(v.next_visit ? [bookNextVisitStmt(env, user, v.patient_id, v.next_visit, v.id)] : []),
     auditStmt(env, user, 'create', 'visit', v.id, null, { ...v, rx_items: rx, investigations: inv }),
   ]);
   return { visit: await loadVisitDetails(env, v) };
@@ -161,6 +164,13 @@ export async function updateVisit(request, env, { user, params }) {
     stmts.push(env.DB.prepare('DELETE FROM rx_items WHERE visit_id = ?').bind(after.id));
     stmts.push(...after.rx_items.map(r => rxInsert(env, after.id, r)));
   }
+  const nextChanged = after.next_visit !== before.next_visit;
+  const dateChanged = after.visit_date !== before.visit_date || after.visit_type !== before.visit_type;
+  if (nextChanged || dateChanged) {
+    stmts.push(...unlinkVisitStmts(env, after.id, { nextVisit: nextChanged, completed: dateChanged }));
+    if (dateChanged && after.visit_type !== 'old_record') stmts.push(completeByVisitStmt(env, user, after.patient_id, after.visit_date, after.id));
+    if (nextChanged && after.next_visit) stmts.push(bookNextVisitStmt(env, user, after.patient_id, after.next_visit, after.id));
+  }
   stmts.push(auditStmt(env, user, 'update', 'visit', after.id, before, after));
   await env.DB.batch(stmts);
   return { visit: await loadVisitDetails(env, after) };
@@ -173,6 +183,7 @@ export async function deleteVisit(request, env, { user, params }) {
   const at = nowIso();
   await env.DB.batch([
     env.DB.prepare('UPDATE visits SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(at, at, before.id),
+    ...unlinkVisitStmts(env, before.id),
     auditStmt(env, user, 'delete', 'visit', before.id, before, null),
   ]);
   return { ok: true };
@@ -192,7 +203,7 @@ export async function listInvestigations(request, env, { user, params }) {
   await getPatientOr404(env, params.id);
   const { results } = await env.DB.prepare(
     `SELECT id, visit_id, type, name, result, unit, done_on, created_at FROM investigations
-      WHERE patient_id = ? AND deleted_at IS NULL ORDER BY done_on DESC, created_at DESC`,
+      WHERE patient_id = ? AND deleted_at IS NULL ORDER BY done_on DESC, created_at DESC, rowid DESC`,
   ).bind(params.id).all();
   return { investigations: results };
 }
@@ -212,6 +223,25 @@ export async function addInvestigation(request, env, { user, params }) {
     auditStmt(env, user, 'create', 'investigation', iv.id, null, iv),
   ]);
   return { investigation: { ...iv, visit_id: visitId } };
+}
+
+export async function updateInvestigation(request, env, { user, params }) {
+  requireRole(user, 'doctor');
+  const before = await env.DB.prepare('SELECT * FROM investigations WHERE id = ? AND deleted_at IS NULL').bind(params.id).first();
+  if (!before) throw new HttpError(404, 'not_found', 'Investigation not found');
+  const body = await readJson(request);
+  const after = { ...before };
+  if (has(body, 'type')) after.type = oneOf(body, 'type', INV_TYPES);
+  if (has(body, 'name')) after.name = str(body, 'name', { required: true, max: 120 });
+  if (has(body, 'result')) after.result = str(body, 'result', { max: 2000 });
+  if (has(body, 'unit')) after.unit = str(body, 'unit', { max: 30 });
+  if (has(body, 'done_on')) after.done_on = date(body, 'done_on') || before.done_on;
+  await env.DB.batch([
+    env.DB.prepare('UPDATE investigations SET type = ?, name = ?, result = ?, unit = ?, done_on = ? WHERE id = ?')
+      .bind(after.type, after.name, after.result, after.unit, after.done_on, after.id),
+    auditStmt(env, user, 'update', 'investigation', after.id, before, after),
+  ]);
+  return { investigation: after };
 }
 
 export async function deleteInvestigation(request, env, { user, params }) {

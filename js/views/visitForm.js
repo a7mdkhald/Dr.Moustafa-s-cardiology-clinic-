@@ -5,6 +5,7 @@ import { t } from '../i18n.js';
 import {
   h, clear, field, formError, busy, toast, select, todayLocal, addDays, addMonths, debounce, ageLabel, sexLabel,
 } from '../ui.js';
+import { uploadFiles } from '../files.js';
 
 const FREQUENCIES = ['1x1', '1x2', '1x3', '½x1', '½x2', '1x1 before breakfast', '1x1 at night', '1x1 every other day', 'when needed'];
 const DURATIONS = ['1 week', '2 weeks', '1 month', '3 months', 'continue'];
@@ -20,6 +21,13 @@ export async function visitFormView(root, params, { go }) {
   }
   const { patient } = await api.get(`/api/patients/${patientId}`);
   const editing = !!visit;
+  const invFileCount = {};
+  if (editing) {
+    try {
+      const { attachments } = await api.get(`/api/patients/${patientId}/attachments`);
+      for (const a of attachments) if (a.investigation_id) invFileCount[a.investigation_id] = (invFileCount[a.investigation_id] || 0) + 1;
+    } catch { /* counts are only informative */ }
+  }
   const v = visit || { visit_date: todayLocal(), visit_type: 'follow_up', rx_items: [], investigations: [] };
 
   // ---------- shared datalists ----------
@@ -85,12 +93,22 @@ export async function visitFormView(root, params, { go }) {
   const invBody = h('tbody');
   const removedInv = [];
   function invRow(i = {}) {
+    const fileInput = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
+    const existing = i.id && invFileCount[i.id] ? t('n_files', { n: invFileCount[i.id] }) : '';
+    const fileLabel = h('span', { class: 'muted small' }, existing);
+    const attachBtn = h('button', { type: 'button', class: 'btn sm ghost', onclick: () => fileInput.click() }, t('attach'));
+    fileInput.addEventListener('change', () => {
+      tr._files = [...fileInput.files];
+      fileLabel.textContent = [existing, tr._files.length ? t('files_selected', { n: tr._files.length }) : ''].filter(Boolean).join(' + ');
+    });
     const tr = h('tr', { 'data-id': i.id || '' },
       h('td', {}, select('type', INV_TYPES.map(k => [k, t(`inv_${k}`)]), i.type || 'lab')),
       h('td', {}, h('input', { class: 'iname', value: i.name || '', dir: 'ltr', placeholder: 'Echo / Hb / Creatinine', maxlength: 120 })),
       h('td', {}, h('input', { class: 'ires', value: i.result || '', dir: 'auto', maxlength: 2000 })),
       h('td', {}, h('input', { class: 'iunit', value: i.unit || '', dir: 'ltr', maxlength: 30 })),
+      h('td', { class: 'nowrap' }, attachBtn, ' ', fileLabel, fileInput),
       h('td', {}, h('button', { type: 'button', class: 'btn danger sm', onclick: () => { if (tr.dataset.id) removedInv.push(tr.dataset.id); tr.remove(); } }, '✕')));
+    tr._files = [];
     tr.dataset.orig = JSON.stringify([i.type || 'lab', i.name || '', i.result || '', i.unit || '']);
     invBody.append(tr);
   }
@@ -127,7 +145,7 @@ export async function visitFormView(root, params, { go }) {
     h('section', {},
       h('h2', {}, t('investigations')),
       h('div', { class: 'table-scroll' }, h('table', { class: 'table edit' },
-        h('thead', {}, h('tr', {}, [t('inv_type'), t('inv_name'), t('result'), t('unit'), ''].map(x => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, [t('inv_type'), t('inv_name'), t('result'), t('unit'), t('images'), ''].map(x => h('th', {}, x)))),
         invBody)),
       h('button', { type: 'button', class: 'btn sm ghost', onclick: () => invRow() }, t('add_investigation'))),
     h('div', { class: 'next-visit' },
@@ -154,7 +172,7 @@ export async function visitFormView(root, params, { go }) {
       status: tr.querySelector('select').value,
     })).filter(r => r.drug_name);
     const inv = [...invBody.rows].map(tr => ({
-      id: tr.dataset.id, orig: tr.dataset.orig,
+      tr, id: tr.dataset.id, orig: tr.dataset.orig,
       type: tr.querySelector('select').value,
       name: tr.querySelector('.iname').value.trim(),
       result: tr.querySelector('.ires').value,
@@ -169,22 +187,35 @@ export async function visitFormView(root, params, { go }) {
     await busy(saveBtn, async () => {
       try {
         let saved;
+        const uploads = []; // [investigation id, files]
         if (!editing) {
-          body.investigations = inv.map(({ id, orig, ...i }) => i);
+          body.investigations = inv.map(({ tr, id, orig, ...i }) => i);
           saved = (await api.post(`/api/patients/${patientId}/visits`, body)).visit;
+          // The API returns investigations in the order they were sent.
+          inv.forEach((i, idx) => { if (i.tr._files.length && saved.investigations[idx]) uploads.push([saved.investigations[idx].id, i.tr._files]); });
         } else {
           saved = (await api.patch(`/api/visits/${visit.id}`, body)).visit;
-          // Investigations: delete removed/changed ones, add new/changed ones.
-          for (const i of inv) {
-            const changed = i.id && JSON.stringify([i.type, i.name, i.result, i.unit]) !== i.orig;
-            if (changed) removedInv.push(i.id);
-          }
-          for (const id of removedInv) {
+          for (const id of removedInv.splice(0)) {
             try { await api.del(`/api/investigations/${id}`); } catch (e) { if (e.status !== 404) throw e; }
           }
-          for (const i of inv.filter(x => !x.id || removedInv.includes(x.id))) {
-            await api.post(`/api/patients/${patientId}/investigations`, { type: i.type, name: i.name, result: i.result, unit: i.unit, done_on: body.visit_date, visit_id: visit.id });
+          for (const i of inv) {
+            const data = { type: i.type, name: i.name, result: i.result, unit: i.unit };
+            if (i.id) {
+              if (JSON.stringify([i.type, i.name, i.result, i.unit]) !== i.orig) {
+                await api.patch(`/api/investigations/${i.id}`, data);
+                i.tr.dataset.orig = JSON.stringify([i.type, i.name, i.result, i.unit]);
+              }
+            } else {
+              const res = await api.post(`/api/patients/${patientId}/investigations`, { ...data, done_on: body.visit_date, visit_id: visit.id });
+              i.id = res.investigation.id;
+              i.tr.dataset.id = i.id; // so a retry does not create it twice
+            }
+            if (i.tr._files.length) uploads.push([i.id, i.tr._files]);
           }
+        }
+        for (const [invId, files] of uploads) {
+          saveBtn.textContent = t('uploading_short');
+          await uploadFiles(patientId, files, { investigation_id: invId });
         }
         toast(t('visit_saved'), 'ok');
         go(andPrint ? `/visits/${saved.id}/print?auto=1` : `/patients/${patientId}`);

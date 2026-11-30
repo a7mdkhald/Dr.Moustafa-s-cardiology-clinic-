@@ -50,7 +50,7 @@ const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', '
 const KINDS = ['old_card', 'report', 'image', 'other'];
 
 const presentAtt = a => ({
-  id: a.id, patient_id: a.patient_id, visit_id: a.visit_id, kind: a.kind, mime: a.mime, size_bytes: a.size_bytes,
+  id: a.id, patient_id: a.patient_id, visit_id: a.visit_id, investigation_id: a.investigation_id || null, kind: a.kind, mime: a.mime, size_bytes: a.size_bytes,
   original_name: a.original_name, page: a.page, caption: a.caption, ocr_status: a.ocr_status,
   ocr_json: a.ocr_json ? JSON.parse(a.ocr_json) : null, created_at: a.created_at,
   file_url: `/api/attachments/${a.id}/file`,
@@ -69,14 +69,20 @@ export async function uploadAttachment(request, env, { user, params }) {
   if (!bytes.byteLength) throw new HttpError(400, 'empty_file', 'The file is empty');
   if (bytes.byteLength > MAX_BYTES) throw new HttpError(413, 'too_large', 'File is larger than 15 MB');
 
-  const visitId = str(q, 'visit_id', { max: 64 });
+  let visitId = str(q, 'visit_id', { max: 64 });
+  const investigationId = str(q, 'investigation_id', { max: 64 });
+  if (investigationId) {
+    const iv = await env.DB.prepare('SELECT patient_id, visit_id FROM investigations WHERE id = ? AND deleted_at IS NULL').bind(investigationId).first();
+    if (!iv || iv.patient_id !== params.id) throw new HttpError(400, 'invalid_field', 'investigation_id does not belong to this patient');
+    visitId = visitId || iv.visit_id;
+  }
   if (visitId) {
     const v = await env.DB.prepare('SELECT patient_id FROM visits WHERE id = ? AND deleted_at IS NULL').bind(visitId).first();
     if (!v || v.patient_id !== params.id) throw new HttpError(400, 'invalid_field', 'visit_id does not belong to this patient');
   }
   const a = {
-    id: uuid(), patient_id: params.id, visit_id: visitId,
-    kind: oneOf(q, 'kind', KINDS, { fallback: 'old_card' }),
+    id: uuid(), patient_id: params.id, visit_id: visitId, investigation_id: investigationId,
+    kind: oneOf(q, 'kind', KINDS, { fallback: investigationId ? 'report' : 'old_card' }),
     mime, size_bytes: bytes.byteLength,
     original_name: str({ n: request.headers.get('X-Filename') ? decodeURIComponent(request.headers.get('X-Filename')) : null }, 'n', { max: 200 }),
     page: int(q, 'page', { min: 1, max: 999 }),
@@ -92,9 +98,9 @@ export async function uploadAttachment(request, env, { user, params }) {
   try {
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO attachments (id, patient_id, visit_id, kind, storage_key, mime, size_bytes, original_name, page, caption, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(a.id, a.patient_id, a.visit_id, a.kind, a.storage_key, a.mime, a.size_bytes, a.original_name, a.page, a.caption, a.created_by, a.created_at),
+        `INSERT INTO attachments (id, patient_id, visit_id, investigation_id, kind, storage_key, mime, size_bytes, original_name, page, caption, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(a.id, a.patient_id, a.visit_id, a.investigation_id, a.kind, a.storage_key, a.mime, a.size_bytes, a.original_name, a.page, a.caption, a.created_by, a.created_at),
       auditStmt(env, user, 'create', 'attachment', a.id, null, a),
     ]);
   } catch (e) {

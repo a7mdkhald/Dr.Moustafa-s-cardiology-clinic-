@@ -64,6 +64,16 @@ const STRINGS = {
 
     // print
     rx_print_title: 'Prescription', patient: 'Patient', date: 'Date', signature: 'Signature',
+
+    // today's list
+    today_list: "Today's list", list_for: 'List for', today_empty: 'No one on the list for this day.',
+    status_scheduled: 'Expected', status_arrived: 'Waiting', status_done: 'Done', status_cancelled: 'Cancelled',
+    mark_arrived: '✓ Arrived', mark_done: '✓ Done', undo: '↺ Undo', cancel_appt: 'Cancel', restore: 'Restore',
+    add_today: '+ Today', added_today: "Added to today's list", start_visit: 'Start visit', open_visit: 'Open',
+    next_appt: 'Next appointment', today_status: 'Today', arrived_time: 'arrived {t}', done_time: 'done {t}',
+    walk_in: 'walk-in',
+    // investigation files
+    attach: '📎 Attach', n_files: '{n} file(s)', files_selected: '{n} to upload', uploading_short: 'Uploading…',
   },
   ar: {
     app_name: 'العيادة', home: 'الرئيسية', new_patient: 'مريض جديد', staff: 'الموظفين', account: 'حسابي', logout: 'خروج',
@@ -121,6 +131,14 @@ const STRINGS = {
     of_free: '{used} من {limit} مجاناً', patients_count: 'المرضى', visits_count: 'الزيارات', files_count: 'الملفات',
 
     rx_print_title: 'روشتة', patient: 'المريض', date: 'التاريخ', signature: 'التوقيع',
+
+    today_list: 'قائمة اليوم', list_for: 'قائمة يوم', today_empty: 'لا يوجد أحد في قائمة هذا اليوم.',
+    status_scheduled: 'لم يحضر بعد', status_arrived: 'في الانتظار', status_done: 'تم الكشف', status_cancelled: 'ملغي',
+    mark_arrived: '✓ حضر', mark_done: '✓ تم', undo: '↺ تراجع', cancel_appt: 'إلغاء', restore: 'استرجاع',
+    add_today: '+ اليوم', added_today: 'أُضيف إلى قائمة اليوم', start_visit: 'بدء الكشف', open_visit: 'فتح',
+    next_appt: 'الموعد القادم', today_status: 'اليوم', arrived_time: 'حضر {t}', done_time: 'انتهى {t}',
+    walk_in: 'بدون موعد',
+    attach: '📎 إرفاق', n_files: '{n} ملف', files_selected: '{n} للرفع', uploading_short: 'جارٍ الرفع…',
 
     err_bad_credentials: 'اسم المستخدم أو كلمة المرور غير صحيحة', err_too_many_attempts: 'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة.',
     err_forbidden: 'ليس لديك صلاحية لهذا الإجراء', err_weak_password: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل',

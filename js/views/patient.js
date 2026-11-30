@@ -3,21 +3,28 @@
 import { api, session, fileUrl } from '../api.js';
 import { t } from '../i18n.js';
 import {
-  h, clear, fmtDate, fmtDateTime, sexLabel, ageLabel, toast, armed, errorMessage, modal, select, busy,
+  h, clear, fmtDate, fmtDateTime, sexLabel, ageLabel, toast, armed, errorMessage, modal, select, busy, todayLocal,
 } from '../ui.js';
-
-const MAX_SIDE = 2000;
+import { uploadFiles } from '../files.js';
+import { addToList, setAppointmentStatus, statusTag } from './today.js';
 
 export async function patientView(root, { id }, ctx) {
   const doctor = session.isDoctor;
-  const [file, visitsRes, attRes, invRes] = await Promise.all([
+  const today = todayLocal();
+  const [file, visitsRes, attRes, invRes, apptRes] = await Promise.all([
     api.get(`/api/patients/${id}`),
     api.get(`/api/patients/${id}/visits?limit=100`),
     api.get(`/api/patients/${id}/attachments`),
     doctor ? api.get(`/api/patients/${id}/investigations`) : Promise.resolve({ investigations: [] }),
+    api.get(`/api/patients/${id}/appointments?from=${today}`),
   ]);
   const p = file.patient;
   const reload = () => patientView(root, { id }, ctx);
+  const todayAppt = apptRes.appointments.find(a => a.date === today);
+  const nextAppt = apptRes.appointments.find(a => a.date > today);
+  const todayBox = todayControls(id, todayAppt, reload);
+  const filesByInv = {};
+  for (const a of attRes.attachments) if (a.investigation_id) (filesByInv[a.investigation_id] ||= []).push(a);
 
   // ---------- header ----------
   const header = h('div', { class: 'card patient-head' },
@@ -33,7 +40,8 @@ export async function patientView(root, { id }, ctx) {
         p.address ? h('span', { dir: 'auto' }, p.address) : null),
       h('div', { class: 'ph-meta' },
         h('span', {}, `${t('last_visit')}: ${fmtDate(file.summary.last_visit)}`),
-        h('span', {}, `${t('next_visit')}: ${fmtDate(file.summary.next_visit)}`)),
+        nextAppt ? h('span', {}, `${t('next_appt')}: ${fmtDate(nextAppt.date)}`) : h('span', {}, `${t('next_visit')}: ${fmtDate(file.summary.next_visit)}`)),
+      todayBox,
       p.allergies ? h('div', { class: 'badge danger' }, '⚠ ', t('allergy_badge', { a: p.allergies })) : null,
       p.notes ? h('p', { class: 'muted pre', dir: 'auto' }, p.notes) : null),
     h('div', { class: 'ph-actions' },
@@ -62,18 +70,18 @@ export async function patientView(root, { id }, ctx) {
       h('div', { class: 'col-main' },
         h('div', { class: 'card' },
           h('h2', {}, t('visits'), ' ', h('span', { class: 'count' }, visitsRes.visits.length)),
-          visitsRes.visits.length ? visitsRes.visits.map(v => visitCard(v, ctx, reload)) : h('p', { class: 'muted' }, t('no_visits'))),
+          visitsRes.visits.length ? visitsRes.visits.map(v => visitCard(v, ctx, reload, filesByInv)) : h('p', { class: 'muted' }, t('no_visits'))),
         filesCard),
       h('div', { class: 'col-side' },
         problemsCard(id, file.problems, reload),
         medsCard(file.current_medications),
         bpCard(visitsRes.visits),
-        invCard(invRes.investigations)))));
+        invCard(invRes.investigations, filesByInv)))));
 }
 
 // ---------- visits ----------
 
-function visitCard(v, { go }, reload) {
+function visitCard(v, { go }, reload, filesByInv = {}) {
   const vitals = [
     v.bp_sys && v.bp_dia ? `${t('bp')} ${v.bp_sys}/${v.bp_dia}` : null,
     v.pulse ? `${t('pulse')} ${v.pulse}` : null,
@@ -98,7 +106,10 @@ function visitCard(v, { go }, reload) {
     notes.length ? h('dl', { class: 'notes' }, notes.map(k => [h('dt', {}, t(k)), h('dd', { dir: 'auto', class: 'pre' }, v[k])])) : null,
     v.rx_items?.length ? rxTable(v.rx_items) : null,
     v.investigations?.length ? h('ul', { class: 'inv-inline' }, v.investigations.map(i =>
-      h('li', {}, h('b', {}, i.name), i.result ? `: ${i.result}` : '', i.unit ? ` ${i.unit}` : ''))) : null,
+      h('li', {},
+        h('span', { class: `tag inv-${i.type}` }, t(`inv_${i.type}`)), ' ',
+        h('b', {}, i.name), i.result ? `: ${i.result}` : '', i.unit ? ` ${i.unit}` : '',
+        invFiles(v.patient_id, i, filesByInv[i.id] || [], reload)))) : null,
     v.next_visit ? h('div', { class: 'muted small' }, `${t('next_visit')}: ${fmtDate(v.next_visit)}`) : null);
 }
 
@@ -176,38 +187,59 @@ function bpCard(visits) {
   return h('div', { class: 'card' }, h('h2', {}, t('bp_trend')), svg);
 }
 
-function invCard(list) {
+function invCard(list, filesByInv = {}) {
   if (!list.length) return null;
   return h('div', { class: 'card' },
     h('h2', {}, t('investigations')),
     h('table', { class: 'table compact' }, h('tbody', {}, list.slice(0, 15).map(i => h('tr', {},
       h('td', { class: 'nowrap' }, fmtDate(i.done_on)),
       h('td', {}, h('span', { class: 'tag' }, t(`inv_${i.type}`))),
-      h('td', { dir: 'ltr' }, h('b', {}, i.name), i.result ? `: ${i.result}` : '', i.unit ? ` ${i.unit}` : ''))))));
+      h('td', { dir: 'ltr' }, h('b', {}, i.name), i.result ? `: ${i.result}` : '', i.unit ? ` ${i.unit}` : ''),
+      h('td', {}, filesByInv[i.id] ? h('button', { class: 'link-btn', type: 'button', onclick: () => openViewer(filesByInv[i.id], 0, () => {}) },
+        `📎 ${filesByInv[i.id].length}`) : ''))))));
+}
+
+// ---------- today's list controls ----------
+
+function todayControls(patientId, appt, reload) {
+  const run = async (btn, fn) => { btn.disabled = true; try { await fn(); reload(); } catch (e) { toast(errorMessage(e), 'error'); btn.disabled = false; } };
+  const btn = (label, fn, cls = '') => { const b = h('button', { type: 'button', class: `btn sm ${cls}` }, label); b.addEventListener('click', () => run(b, fn)); return b; };
+  if (!appt || appt.status === 'cancelled') {
+    return h('div', { class: 'today-box' }, btn(t('add_today'), () => addToList(patientId)));
+  }
+  const next = {
+    scheduled: [btn(t('mark_arrived'), () => setAppointmentStatus(appt.id, 'arrived'), 'primary')],
+    arrived: [btn(t('mark_done'), () => setAppointmentStatus(appt.id, 'done'))],
+    done: [btn(t('undo'), () => setAppointmentStatus(appt.id, 'arrived'), 'ghost')],
+  }[appt.status] || [];
+  return h('div', { class: 'today-box' }, h('span', { class: 'muted small' }, `${t('today_status')}:`), statusTag(appt.status), next);
+}
+
+// ---------- images on an investigation ----------
+
+function invFiles(patientId, inv, files, reload) {
+  const wrap = h('span', { class: 'inv-files' });
+  files.forEach((a, idx) => {
+    const tb = h('button', { type: 'button', class: 'mini-thumb', title: a.original_name || '', onclick: () => openViewer(files, idx, reload) },
+      a.mime === 'application/pdf' ? 'PDF' : h('img', { alt: '' }));
+    if (a.mime !== 'application/pdf') fileUrl(a.file_url).then(u => { tb.querySelector('img').src = u; }).catch(() => {});
+    wrap.append(tb);
+  });
+  if (session.isDoctor) {
+    const input = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
+    const add = h('button', { type: 'button', class: 'btn sm ghost attach-btn', onclick: () => input.click() }, t('attach'));
+    input.addEventListener('change', () => busy(add, async () => {
+      const list = [...input.files];
+      input.value = '';
+      if (await uploadFiles(patientId, list, { investigation_id: inv.id })) toast(t('uploaded'), 'ok');
+      reload();
+    }, t('uploading_short')));
+    wrap.append(add, input);
+  }
+  return wrap;
 }
 
 // ---------- files ----------
-
-function compressImage(file) {
-  return new Promise((resolve) => {
-    if (!file.type.startsWith('image/') || file.type === 'image/gif') return resolve(file);
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.naturalWidth * s);
-      c.height = Math.round(img.naturalHeight * s);
-      const g = c.getContext('2d');
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      c.toBlob(b => resolve(b && b.size < file.size ? b : file), 'image/jpeg', 0.82);
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
-    img.src = url;
-  });
-}
 
 function filesSection(patientId, attachments, reload) {
   const kind = select('kind', ['old_card', 'report', 'image', 'other'].map(k => [k, t(`kind_${k}`)]), 'old_card');
@@ -218,21 +250,12 @@ function filesSection(patientId, attachments, reload) {
     const list = [...input.files];
     input.value = '';
     if (!list.length) return;
-    const nextPage = attachments.filter(a => a.kind === kind.value).length + 1;
+    const nextPage = attachments.filter(a => a.kind === kind.value && !a.investigation_id).length + 1;
     await busy(uploadBtn, async () => {
-      for (const [i, f] of list.entries()) {
-        status.textContent = t('uploading', { n: `${i + 1}/${list.length}` });
-        try {
-          const blob = await compressImage(f);
-          const type = blob.type || f.type;
-          await api.upload(`/api/patients/${patientId}/attachments?kind=${kind.value}&page=${nextPage + i}`, blob,
-            type === 'image/jpg' ? 'image/jpeg' : type, { 'X-Filename': encodeURIComponent(f.name) });
-        } catch (e) {
-          toast(`${f.name}: ${errorMessage(e)}`, 'error', 6000);
-        }
-      }
+      const n = await uploadFiles(patientId, list, { kind: kind.value, page: nextPage },
+        (i, total) => { status.textContent = t('uploading', { n: `${i}/${total}` }); });
       status.textContent = '';
-      toast(t('uploaded'), 'ok');
+      if (n) toast(t('uploaded'), 'ok');
       reload();
     }, t('uploading', { n: list.length }));
   });

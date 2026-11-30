@@ -6,6 +6,7 @@ import * as users from './routes/users.js';
 import * as patients from './routes/patients.js';
 import * as visits from './routes/visits.js';
 import * as files from './routes/files.js';
+import * as appts from './routes/appointments.js';
 
 // [method, path pattern, handler, { public: true } for routes that need no login]
 const ROUTES = [
@@ -38,7 +39,13 @@ const ROUTES = [
   ['DELETE', '/api/visits/:id', visits.deleteVisit],
   ['GET', '/api/patients/:id/investigations', visits.listInvestigations],
   ['POST', '/api/patients/:id/investigations', visits.addInvestigation],
+  ['PATCH', '/api/investigations/:id', visits.updateInvestigation],
   ['DELETE', '/api/investigations/:id', visits.deleteInvestigation],
+
+  ['GET', '/api/appointments', appts.listAppointments],
+  ['POST', '/api/appointments', appts.createAppointment],
+  ['PATCH', '/api/appointments/:id', appts.updateAppointment],
+  ['GET', '/api/patients/:id/appointments', appts.patientAppointments],
 
   ['GET', '/api/drugs', files.searchDrugs],
   ['POST', '/api/drugs', files.createDrug],

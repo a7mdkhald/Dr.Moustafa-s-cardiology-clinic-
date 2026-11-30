@@ -6,8 +6,10 @@ export const API_URL = '';
 
 // Printed at the top of prescriptions. Edit freely.
 export const CLINIC = {
-  name: { en: 'Cardiology Clinic', ar: 'عيادة القلب والأوعية الدموية' },
-  doctor: { en: 'Dr. Moustafa', ar: 'د. مصطفى' },
+  // Shown in the app's top bar and the browser tab.
+  name: { en: 'Dr. Moustafa Darwish', ar: 'د. مصطفى درويش' },
+  doctor: { en: 'Dr. Moustafa Darwish', ar: 'د. مصطفى درويش' },
+  clinic: { en: 'Cardiology Clinic', ar: 'عيادة القلب والأوعية الدموية' },
   title: { en: 'Consultant Cardiologist', ar: 'استشاري أمراض القلب' },
   address: { en: '', ar: '' },
   phone: '',

@@ -2,14 +2,15 @@
 
 import { api, session } from '../api.js';
 import { t } from '../i18n.js';
-import { h, clear, debounce, fmtDate, sexLabel, ageLabel, todayLocal, errorMessage } from '../ui.js';
+import { h, clear, debounce, sexLabel, ageLabel, errorMessage, toast } from '../ui.js';
+import { todayBoard, addToList } from './today.js';
 
-function patientTable(patients, { go }) {
+function patientTable(patients, { go }, onAdded) {
   if (!patients.length) return h('p', { class: 'muted empty' }, t('no_results'));
   return h('table', { class: 'table clickable' },
     h('thead', {}, h('tr', {},
       h('th', { class: 'num' }, t('file_no')), h('th', {}, t('name')), h('th', {}, t('phone')),
-      h('th', {}, t('age')), h('th', {}, t('sex')))),
+      h('th', {}, t('age')), h('th', {}, t('sex')), h('th', {}))),
     h('tbody', {}, patients.map(p => h('tr', {
       tabindex: 0,
       onclick: () => go(`/patients/${p.id}`),
@@ -19,19 +20,20 @@ function patientTable(patients, { go }) {
     h('td', { dir: 'auto' }, p.full_name),
     h('td', { dir: 'ltr', class: 'mono' }, p.phone || '—'),
     h('td', {}, ageLabel(p)),
-    h('td', {}, sexLabel(p.sex))))));
+    h('td', {}, sexLabel(p.sex)),
+    h('td', { class: 'row-actions' }, addTodayBtn(p, onAdded))))));
 }
 
-function dayList(title, rows, { go }) {
-  return h('div', { class: 'card' },
-    h('h2', {}, title, ' ', h('span', { class: 'count' }, rows.length)),
-    rows.length
-      ? h('ul', { class: 'day-list' }, rows.map(v => h('li', { onclick: () => go(`/patients/${v.patient.id}`), tabindex: 0,
-          onkeydown: e => { if (e.key === 'Enter') go(`/patients/${v.patient.id}`); } },
-        h('span', { class: 'fileno' }, v.patient.file_no),
-        h('span', { dir: 'auto', class: 'grow' }, v.patient.full_name),
-        h('span', { dir: 'ltr', class: 'mono muted' }, v.patient.phone || ''))))
-      : h('p', { class: 'muted empty' }, t('nobody')));
+function addTodayBtn(p, onAdded) {
+  const btn = h('button', { type: 'button', class: 'btn sm', title: t('added_today') }, t('add_today'));
+  btn.addEventListener('click', async e => {
+    e.stopPropagation();
+    btn.disabled = true;
+    try { await addToList(p.id); onAdded(); } catch (err) { toast(errorMessage(err), 'error'); }
+    btn.disabled = false;
+  });
+  btn.addEventListener('keydown', e => e.stopPropagation());
+  return btn;
 }
 
 export async function homeView(root, params, ctx) {
@@ -41,8 +43,8 @@ export async function homeView(root, params, ctx) {
   });
   const resultsTitle = h('h2', {}, t('recent_patients'));
   const results = h('div', {}, h('div', { class: 'loading' }, t('loading')));
-  const today = todayLocal();
-  const side = h('div', { class: 'side' });
+  const board = todayBoard(ctx);
+  const side = h('div', { class: 'side' }, board.card);
 
   clear(root,
     h('div', { class: 'home' },
@@ -61,7 +63,7 @@ export async function homeView(root, params, ctx) {
       const { patients } = await api.get(`/api/patients?q=${encodeURIComponent(q)}&limit=25`);
       if (my !== seq) return; // a newer search finished first
       resultsTitle.textContent = q ? t('results') : t('recent_patients');
-      clear(results, patientTable(patients, ctx));
+      clear(results, patientTable(patients, ctx, board.reload));
     } catch (e) {
       if (my === seq) clear(results, h('div', { class: 'form-error' }, errorMessage(e)));
     }
@@ -75,10 +77,4 @@ export async function homeView(root, params, ctx) {
   });
   input.focus();
   search();
-
-  const [seen, due] = await Promise.all([
-    api.get(`/api/visits?date=${today}`).catch(() => ({ visits: [] })),
-    api.get(`/api/visits?date=${today}&by=next_visit`).catch(() => ({ visits: [] })),
-  ]);
-  clear(side, dayList(`${t('due_today')} · ${fmtDate(today)}`, due.visits, ctx), dayList(t('seen_today'), seen.visits, ctx));
 }

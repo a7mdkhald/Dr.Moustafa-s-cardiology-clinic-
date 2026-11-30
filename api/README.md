@@ -64,9 +64,13 @@ All endpoints except `health`, `setup` and `login` need `Authorization: Bearer <
 | GET | `/api/patients/:id/last-prescription` | For **Copy last prescription** (stopped drugs excluded) |
 | GET/PATCH/DELETE | `/api/visits/:id` | One visit. Sending `rx_items` replaces the prescription |
 | GET | `/api/visits?date=YYYY-MM-DD[&by=next_visit]` | Day list: visits on a date, or patients due back |
-| GET/POST · DELETE | `/api/patients/:id/investigations` · `/api/investigations/:id` | Labs / echo / ECG |
+| GET/POST · PATCH/DELETE | `/api/patients/:id/investigations` · `/api/investigations/:id` | Labs / echo / ECG |
+| GET | `/api/appointments?date=YYYY-MM-DD` | Today's list with counts (expected / waiting / done) |
+| POST | `/api/appointments` | Add a patient to a day's list (`patient_id`, `date`, `status`: scheduled / arrived / done) |
+| PATCH | `/api/appointments/:id` | Change status (scheduled → arrived → done, or cancelled), note, or date |
+| GET | `/api/patients/:id/appointments?from=` | A patient's upcoming appointments |
 | GET/POST | `/api/drugs[?q=]` | Drug catalog / autocomplete |
-| GET/POST | `/api/patients/:id/attachments` | List / upload (raw body; `?kind=old_card&page=1&caption=`) |
+| GET/POST | `/api/patients/:id/attachments` | List / upload (raw body; `?kind=old_card&page=1&caption=`, or `?investigation_id=` for an echo/lab image) |
 | GET | `/api/attachments/:id/file` | Download the image |
 | PATCH/DELETE | `/api/attachments/:id` | Caption, page, OCR result / soft delete |
 | GET | `/api/stats` | Counts + storage used vs free limits |
@@ -79,8 +83,15 @@ cd api
 echo 'SETUP_TOKEN=setup-secret-123' > .dev.vars
 npx wrangler d1 migrations apply clinic-db --local   # local SQLite copy, no Cloudflare account needed
 npx wrangler dev --port 8788
-python3 test/test_api.py                             # 50 end-to-end checks; needs a fresh local DB
+python3 test/test_api.py                             # 65 end-to-end checks; needs a fresh local DB
 ```
+
+## Today's list (appointments)
+
+- Saving a visit with a **next visit** date books that day automatically ("expected").
+- Saving a visit marks the patient **done** for that day. A walk-in is added automatically.
+- Reception can add anyone to a day (**+ Today**), mark them **arrived** (waiting) or **done**, undo, or cancel.
+- Changing or deleting a visit moves or removes the bookings it made.
 
 ## Changing the schema
 
