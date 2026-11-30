@@ -6,6 +6,7 @@ import {
   h, clear, fmtDate, fmtDateTime, sexLabel, ageLabel, toast, armed, errorMessage, modal, select, busy, todayLocal,
 } from '../ui.js';
 import { uploadFiles } from '../files.js';
+import { takePhotos } from '../camera.js';
 import { bookingModal, setAppointmentStatus, statusTag } from './today.js';
 
 export async function patientView(root, { id }, ctx) {
@@ -89,42 +90,56 @@ export async function patientView(root, { id }, ctx) {
       h('div', { class: 'col-side' },
         problemsCard(id, file.problems, reload),
         medsCard(file.current_medications),
-        bpCard(visitsRes.visits),
+        vitalsCard(visitsRes.visits),
         invCard(invRes.investigations, filesByInv)))));
 }
 
 // ---------- visits ----------
 
-function visitCard(v, { go }, reload, filesByInv = {}) {
-  const vitals = [
-    v.bp_sys && v.bp_dia ? `${t('bp')} ${v.bp_sys}/${v.bp_dia}` : null,
-    v.pulse ? `${t('pulse')} ${v.pulse}` : null,
-    v.weight_kg ? `${v.weight_kg} kg` : null,
-    v.spo2 ? `SpO₂ ${v.spo2}%` : null,
-  ].filter(Boolean);
+/** Vitals as labelled chips: label in the UI language, value always left-to-right. */
+export function vitalsChips(v) {
+  const chip = (label, value, unit, cls = '') => h('span', { class: `vital ${cls}` },
+    h('span', { class: 'vital-lbl' }, label), h('bdi', { class: 'vital-val', dir: 'ltr' }, value, unit ? h('small', {}, ` ${unit}`) : null));
+  const out = [];
+  if (v.bp_sys && v.bp_dia) out.push(chip(t('vital_bp'), `${v.bp_sys}/${v.bp_dia}`, t('mmhg'), v.bp_sys >= 140 || v.bp_dia >= 90 ? 'high' : ''));
+  if (v.pulse) out.push(chip(t('vital_pulse'), v.pulse, t('bpm'), v.pulse > 100 || v.pulse < 50 ? 'high' : ''));
+  if (v.spo2) out.push(chip(t('vital_spo2'), v.spo2, '%', v.spo2 < 94 ? 'high' : ''));
+  if (v.weight_kg) out.push(chip(t('vital_weight'), v.weight_kg, 'kg'));
+  return out.length ? h('div', { class: 'vitals-row' }, out) : null;
+}
+
+export function visitCard(v, ctx, reload, filesByInv = {}, { readOnly = false, open = true } = {}) {
   const notes = ['complaint', 'examination', 'assessment', 'plan'].filter(k => v[k]);
   const delBtn = h('button', { class: 'btn danger sm', type: 'button' }, t('delete'));
   delBtn.addEventListener('click', async () => {
     if (!armed(delBtn)) return;
     try { await api.del(`/api/visits/${v.id}`); toast(t('deleted'), 'ok'); reload(); } catch (e) { toast(errorMessage(e), 'error'); }
   });
-  return h('article', { class: 'visit' },
-    h('header', {},
-      h('b', {}, fmtDate(v.visit_date)),
-      h('span', { class: `tag type-${v.visit_type}` }, t(`type_${v.visit_type}`)),
-      vitals.length ? h('span', { class: 'vitals', dir: 'ltr' }, vitals.join(' · ')) : null,
-      h('span', { class: 'push-end row-actions' },
-        h('a', { class: 'btn sm', href: `#/visits/${v.id}/print` }, '🖨 ', t('print')),
-        h('a', { class: 'btn sm', href: `#/visits/${v.id}/edit` }, t('edit')),
-        delBtn)),
+  const body = [
+    vitalsChips(v),
     notes.length ? h('dl', { class: 'notes' }, notes.map(k => [h('dt', {}, t(k)), h('dd', { dir: 'auto', class: 'pre' }, v[k])])) : null,
     v.rx_items?.length ? rxTable(v.rx_items) : null,
     v.investigations?.length ? h('ul', { class: 'inv-inline' }, v.investigations.map(i =>
       h('li', {},
         h('span', { class: `tag inv-${i.type}` }, t(`inv_${i.type}`)), ' ',
         h('b', {}, i.name), i.result ? `: ${i.result}` : '', i.unit ? ` ${i.unit}` : '',
-        invFiles(v.patient_id, i, filesByInv[i.id] || [], reload)))) : null,
-    v.next_visit ? h('div', { class: 'muted small' }, `${t('next_visit')}: ${fmtDate(v.next_visit)}`) : null);
+        invFiles(v.patient_id, i, filesByInv[i.id] || [], reload, { readOnly })))) : null,
+    v.next_visit ? h('div', { class: 'muted small' }, `${t('requested_followup')}: ${fmtDate(v.next_visit)}`) : null,
+  ];
+  const head = [
+    h('b', {}, fmtDate(v.visit_date)),
+    h('span', { class: `tag type-${v.visit_type}` }, t(`type_${v.visit_type}`)),
+    v.assessment ? h('span', { class: 'muted small head-dx', dir: 'auto' }, v.assessment.split('\n')[0].slice(0, 60)) : null,
+    h('span', { class: 'push-end row-actions' },
+      h('a', { class: 'btn sm', href: `#/visits/${v.id}/print`, onclick: e => e.stopPropagation() }, '🖨 ', t('print')),
+      readOnly ? null : h('a', { class: 'btn sm', href: `#/visits/${v.id}/edit` }, t('edit')),
+      readOnly ? null : delBtn),
+  ];
+  if (readOnly) {
+    // Collapsible: the newest past visit opens, older ones show only their header line.
+    return h('details', { class: 'visit', open }, h('summary', {}, head), body);
+  }
+  return h('article', { class: 'visit' }, h('header', {}, head), body);
 }
 
 export function rxTable(items) {
@@ -168,37 +183,62 @@ function medsCard(meds) {
       : h('p', { class: 'muted' }, t('none')));
 }
 
-function bpCard(visits) {
-  const pts = visits.filter(v => v.bp_sys && v.bp_dia).slice(0, 20).reverse();
-  if (pts.length < 2) return null;
-  const W = 320, H = 140, L = 34, R = 8, T = 10, B = 22;
-  const vals = pts.flatMap(v => [v.bp_sys, v.bp_dia]);
-  const min = Math.min(60, ...vals) - 5, max = Math.max(160, ...vals) + 5;
-  const x = i => L + (i * (W - L - R)) / (pts.length - 1);
-  const y = v => T + ((max - v) * (H - T - B)) / (max - min);
-  const NS = 'http://www.w3.org/2000/svg';
-  const s = (tag, attrs, text) => {
-    const el = document.createElementNS(NS, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    if (text != null) el.textContent = text;
-    return el;
-  };
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'bp-chart', role: 'img', 'aria-label': t('bp_trend') });
-  for (const g of [80, 120, 140]) {
-    if (g < min || g > max) continue;
-    svg.append(s('line', { x1: L, x2: W - R, y1: y(g), y2: y(g), class: 'grid' }), s('text', { x: L - 4, y: y(g) + 4, class: 'axis', 'text-anchor': 'end' }, g));
+export function vitalsCard(visits) {
+  const withVitals = visits.filter(v => v.bp_sys || v.pulse || v.spo2 || v.weight_kg);
+  if (!withVitals.length) return null;
+  const latest = withVitals[0];
+  const pts = withVitals.filter(v => v.bp_sys && v.bp_dia).slice(0, 20).reverse();
+  let chart = null;
+  if (pts.length >= 2) {
+    const W = 320, H = 150, L = 34, R = 10, T = 12, B = 22;
+    const vals = pts.flatMap(v => [v.bp_sys, v.bp_dia]);
+    const min = Math.min(60, ...vals) - 5, max = Math.max(160, ...vals) + 5;
+    const x = i => L + (i * (W - L - R)) / (pts.length - 1);
+    const y = v => T + ((max - v) * (H - T - B)) / (max - min);
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = (tag, attrs, text) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      if (text != null) el.textContent = text;
+      return el;
+    };
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'bp-chart', role: 'img', 'aria-label': t('bp_trend') });
+    for (const g of [80, 120, 140]) {
+      if (g < min || g > max) continue;
+      svg.append(s('line', { x1: L, x2: W - R, y1: y(g), y2: y(g), class: `grid g${g}` }), s('text', { x: L - 4, y: y(g) + 4, class: 'axis', 'text-anchor': 'end' }, g));
+    }
+    for (const [key, cls] of [['bp_sys', 'sys'], ['bp_dia', 'dia']]) {
+      svg.append(s('polyline', { points: pts.map((v, i) => `${x(i)},${y(v[key])}`).join(' '), class: `line ${cls}` }));
+      pts.forEach((v, i) => {
+        const c = s('circle', { cx: x(i), cy: y(v[key]), r: 3.5, class: `dot ${cls}` });
+        c.append(s('title', {}, `${fmtDate(v.visit_date)}: ${v.bp_sys}/${v.bp_dia}`));
+        svg.append(c);
+      });
+      const last = pts[pts.length - 1];
+      svg.append(s('text', { x: x(pts.length - 1) - 4, y: y(last[key]) + (cls === 'sys' ? -7 : 14), class: `val ${cls}`, 'text-anchor': 'end' }, last[key]));
+    }
+    svg.append(s('text', { x: L, y: H - 5, class: 'axis' }, fmtDate(pts[0].visit_date)),
+      s('text', { x: W - R, y: H - 5, class: 'axis', 'text-anchor': 'end' }, fmtDate(pts[pts.length - 1].visit_date)));
+    chart = h('div', {},
+      h('div', { class: 'legend' },
+        h('span', { class: 'lg sys' }, t('systolic')), h('span', { class: 'lg dia' }, t('diastolic')), h('span', { class: 'muted small' }, t('mmhg'))),
+      svg);
   }
-  for (const [key, cls] of [['bp_sys', 'sys'], ['bp_dia', 'dia']]) {
-    svg.append(s('polyline', { points: pts.map((v, i) => `${x(i)},${y(v[key])}`).join(' '), class: `line ${cls}` }));
-    pts.forEach((v, i) => {
-      const c = s('circle', { cx: x(i), cy: y(v[key]), r: 3, class: `dot ${cls}` });
-      c.append(s('title', {}, `${fmtDate(v.visit_date)}: ${v.bp_sys}/${v.bp_dia}`));
-      svg.append(c);
-    });
-  }
-  svg.append(s('text', { x: L, y: H - 6, class: 'axis' }, fmtDate(pts[0].visit_date)),
-    s('text', { x: W - R, y: H - 6, class: 'axis', 'text-anchor': 'end' }, fmtDate(pts[pts.length - 1].visit_date)));
-  return h('div', { class: 'card' }, h('h2', {}, t('bp_trend')), svg);
+  const cell = (val, bad) => h('td', { class: bad ? 'bad' : '', dir: 'ltr' }, val ?? '—');
+  const table = h('table', { class: 'table compact vitals-table' },
+    h('thead', {}, h('tr', {}, [t('date'), t('vital_bp'), t('vital_pulse'), t('vital_spo2'), t('vital_weight')].map(x => h('th', {}, x)))),
+    h('tbody', {}, withVitals.slice(0, 8).map(v => h('tr', {},
+      h('td', { class: 'nowrap' }, fmtDate(v.visit_date)),
+      cell(v.bp_sys && v.bp_dia ? `${v.bp_sys}/${v.bp_dia}` : null, v.bp_sys >= 140 || v.bp_dia >= 90),
+      cell(v.pulse, v.pulse && (v.pulse > 100 || v.pulse < 50)),
+      cell(v.spo2 ? `${v.spo2}%` : null, v.spo2 && v.spo2 < 94),
+      cell(v.weight_kg ? `${v.weight_kg}` : null, false)))));
+  return h('div', { class: 'card' },
+    h('h2', {}, t('vitals')),
+    h('div', { class: 'muted small' }, `${t('latest')} · ${fmtDate(latest.visit_date)}`),
+    vitalsChips(latest),
+    chart,
+    table);
 }
 
 function invCard(list, filesByInv = {}) {
@@ -246,7 +286,7 @@ function cancelBtn(appt, reload) {
 
 // ---------- images on an investigation ----------
 
-function invFiles(patientId, inv, files, reload) {
+function invFiles(patientId, inv, files, reload, { readOnly = false } = {}) {
   const wrap = h('span', { class: 'inv-files' });
   files.forEach((a, idx) => {
     const tb = h('button', { type: 'button', class: 'mini-thumb', title: a.original_name || '', onclick: () => openViewer(files, idx, reload) },
@@ -254,16 +294,18 @@ function invFiles(patientId, inv, files, reload) {
     if (a.mime !== 'application/pdf') fileUrl(a.file_url).then(u => { tb.querySelector('img').src = u; }).catch(() => {});
     wrap.append(tb);
   });
-  if (session.isDoctor) {
-    const input = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
-    const add = h('button', { type: 'button', class: 'btn sm ghost attach-btn', onclick: () => input.click() }, t('attach'));
-    input.addEventListener('change', () => busy(add, async () => {
-      const list = [...input.files];
-      input.value = '';
+  if (session.isDoctor && !readOnly) {
+    const send = (btn, list) => busy(btn, async () => {
+      if (!list.length) return;
       if (await uploadFiles(patientId, list, { investigation_id: inv.id })) toast(t('uploaded'), 'ok');
       reload();
-    }, t('uploading_short')));
-    wrap.append(add, input);
+    }, t('uploading_short'));
+    const input = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
+    const add = h('button', { type: 'button', class: 'btn sm ghost attach-btn', title: t('from_device'), onclick: () => input.click() }, t('attach'));
+    const cam = h('button', { type: 'button', class: 'btn sm ghost attach-btn', title: t('take_photo') }, '📷');
+    cam.addEventListener('click', async () => send(cam, await takePhotos()));
+    input.addEventListener('change', () => { const list = [...input.files]; input.value = ''; send(add, list); });
+    wrap.append(add, cam, input);
   }
   return wrap;
 }
@@ -274,20 +316,21 @@ function filesSection(patientId, attachments, reload) {
   const kind = select('kind', ['old_card', 'report', 'image', 'other'].map(k => [k, t(`kind_${k}`)]), 'old_card');
   const input = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
   const status = h('span', { class: 'muted small' });
-  const uploadBtn = h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, '⬆ ', t('upload_files'));
-  input.addEventListener('change', async () => {
-    const list = [...input.files];
-    input.value = '';
+  const uploadBtn = h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, '⬆ ', t('from_device'));
+  const camBtn = h('button', { class: 'btn primary', type: 'button' }, '📷 ', t('take_photo'));
+  camBtn.addEventListener('click', async () => { const shots = await takePhotos(); if (shots.length) doUpload(shots, camBtn); });
+  input.addEventListener('change', () => { const list = [...input.files]; input.value = ''; doUpload(list, uploadBtn); });
+  async function doUpload(list, btnUsed) {
     if (!list.length) return;
     const nextPage = attachments.filter(a => a.kind === kind.value && !a.investigation_id).length + 1;
-    await busy(uploadBtn, async () => {
+    await busy(btnUsed, async () => {
       const n = await uploadFiles(patientId, list, { kind: kind.value, page: nextPage },
         (i, total) => { status.textContent = t('uploading', { n: `${i}/${total}` }); });
       status.textContent = '';
       if (n) toast(t('uploaded'), 'ok');
       reload();
     }, t('uploading', { n: list.length }));
-  });
+  }
 
   const grid = h('div', { class: 'thumbs' });
   attachments.forEach((a, idx) => {
@@ -300,7 +343,7 @@ function filesSection(patientId, attachments, reload) {
 
   return h('div', { class: 'card' },
     h('h2', {}, t('files'), ' ', h('span', { class: 'count' }, attachments.length)),
-    h('div', { class: 'inline-form' }, kind, uploadBtn, status, input),
+    h('div', { class: 'inline-form' }, kind, camBtn, uploadBtn, status, input),
     attachments.length ? grid : h('p', { class: 'muted' }, t('no_files')));
 }
 

@@ -160,6 +160,23 @@ s, b, _ = call("POST", "/api/appointments", {"patient_id": P3, "date": "2026-11-
 check("walk-in added to a day as arrived", s == 201 and b["appointment"]["status"] == "arrived", b)
 s, b, _ = call("GET", "/api/appointments?date=2026-11-30", token=DOC)
 check("day list has counts", b["counts"]["arrived"] == 1, b)
+# midnight: checked in on the 30th, seen after midnight (visit dated the 1st)
+s, b, _ = call("GET", "/api/appointments?date=2026-12-01", token=DOC)
+check("still-waiting patient carries over to the next day", any(a["patient"]["id"] == P3 and a["carried_over"] for a in b["appointments"]), b)
+s, b, _ = call("POST", f"/api/patients/{P3}/visits", {"visit_date": "2026-12-01"}, DOC); VM = b["visit"]["id"]
+s, b, _ = call("GET", "/api/appointments?date=2026-11-30", token=DOC)
+a = [x for x in b["appointments"] if x["patient"]["id"] == P3][0]
+check("visit after midnight closes the evening's appointment", a["status"] == "done" and a["visit_id"] == VM, a)
+s, b, _ = call("GET", "/api/appointments?date=2026-12-01&since=2000-01-01T00:00:00Z", token=DOC)  # test clock may not be Dec 2026
+check("finished after midnight: shown as done on the new day, no duplicate", [x["status"] for x in b["appointments"] if x["patient"]["id"] == P3] == ["done"], b)
+# start visit from a specific appointment
+s, b, _ = call("POST", "/api/appointments", {"patient_id": P3, "date": "2026-12-10", "status": "arrived"}, REC); AX = b["appointment"]["id"]
+s, b, _ = call("POST", f"/api/patients/{P3}/visits", {"visit_date": "2026-12-15", "appointment_id": AX}, DOC); VX = b["visit"]["id"]
+s, b, _ = call("GET", "/api/appointments?date=2026-12-10", token=DOC)
+a = [x for x in b["appointments"] if x["id"] == AX][0]
+check("visit started from an appointment completes exactly that one", a["status"] == "done" and a["visit_id"] == VX, a)
+s, b, _ = call("PATCH", f"/api/appointments/{AX}", {"status": "arrived"}, DOC); check("doctor can mark a patient arrived", s == 200, b)
+s, b, _ = call("PATCH", f"/api/appointments/{AX}", {"status": "done"}, DOC)
 s, b, _ = call("POST", f"/api/patients/{P1}/visits", {"visit_date": "2026-12-01", "visit_type": "follow_up", "next_visit": "2027-01-05"}, DOC); V2 = b["visit"]["id"]
 s1, b1, _ = call("GET", "/api/appointments?date=2027-01-05", token=DOC)
 check("next visit is listed as requested only", not b1["appointments"] and len(b1["requested"]) == 1, b1)

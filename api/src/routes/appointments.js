@@ -36,6 +36,34 @@ export function completeByVisitStmt(env, user, patientId, dateStr, visitId) {
   ).bind(uuid(), patientId, dateStr, visitId, now, user.id, now, now);
 }
 
+/**
+ * Which appointment does a new visit complete?
+ *  1. the one the doctor started the visit from (appointment_id), if it belongs to this patient;
+ *  2. else this patient's open appointment on the visit date, or one still "waiting" from the day before
+ *     (a patient checked in before midnight and seen after it).
+ * Returns the statement that marks it done, or a walk-in "done" row when nothing matches.
+ */
+export async function completeVisitAppointmentStmt(env, user, patientId, visitDate, visitId, appointmentId) {
+  let target = null;
+  if (appointmentId) {
+    target = await env.DB.prepare('SELECT id FROM appointments WHERE id = ? AND patient_id = ?').bind(appointmentId, patientId).first();
+  }
+  if (!target) {
+    target = await env.DB.prepare(
+      `SELECT id FROM appointments
+        WHERE patient_id = ?1
+          AND ((date = ?2 AND status IN ('arrived', 'scheduled')) OR (date = date(?2, '-1 day') AND status = 'arrived'))
+        ORDER BY status = 'arrived' DESC, date DESC LIMIT 1`,
+    ).bind(patientId, visitDate).first();
+  }
+  if (!target) return completeByVisitStmt(env, user, patientId, visitDate, visitId);
+  const now = nowIso();
+  return env.DB.prepare(
+    `UPDATE appointments SET status = 'done', visit_id = ?, done_at = COALESCE(done_at, ?), arrived_at = COALESCE(arrived_at, ?), updated_at = ?
+      WHERE id = ?`,
+  ).bind(visitId, now, now, now, target.id);
+}
+
 /** Undo the automatic bookings of a visit (used when the visit is deleted or its dates change). */
 export function unlinkVisitStmts(env, visitId, { nextVisit = true, completed = true } = {}) {
   const out = [];
@@ -65,10 +93,17 @@ const ORDER = `CASE a.status WHEN 'arrived' THEN 0 WHEN 'scheduled' THEN 1 WHEN 
 export async function listAppointments(request, env) {
   const url = new URL(request.url);
   const day = date({ d: url.searchParams.get('date') || today() }, 'd');
+  // "since" = the clinic's local midnight for that day (sent by the app), so yesterday's late patients
+  // who were finished after midnight still show as done today.
+  const sinceRaw = url.searchParams.get('since');
+  const since = sinceRaw && !Number.isNaN(Date.parse(sinceRaw)) ? new Date(sinceRaw).toISOString() : `${day}T00:00:00.000Z`;
   const { results } = await env.DB.prepare(
     `SELECT a.*, p.full_name, p.file_no, p.phone FROM appointments a JOIN patients p ON p.id = a.patient_id
-      WHERE a.date = ? AND p.deleted_at IS NULL ORDER BY ${ORDER}`,
-  ).bind(day).all();
+      WHERE (a.date = ?1
+             OR (a.date = date(?1, '-1 day') AND (a.status = 'arrived' OR (a.status = 'done' AND a.done_at >= ?2))))
+        AND p.deleted_at IS NULL
+      ORDER BY ${ORDER}`,
+  ).bind(day, since).all();
   const counts = { scheduled: 0, arrived: 0, done: 0, cancelled: 0 };
   results.forEach(r => { counts[r.status]++; });
   // Follow-ups the doctor asked for on this day that the assistant has not booked yet.
@@ -79,7 +114,7 @@ export async function listAppointments(request, env) {
         AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = v.patient_id AND a.date = v.next_visit)
       GROUP BY p.id ORDER BY p.file_no`,
   ).bind(day).all();
-  return { date: day, counts, appointments: results.map(present), requested };
+  return { date: day, counts, appointments: results.map(r => ({ ...present(r), carried_over: r.date !== day })), requested };
 }
 
 // GET /api/patients/:id/appointments?from=YYYY-MM-DD — this patient's appointments from a date on

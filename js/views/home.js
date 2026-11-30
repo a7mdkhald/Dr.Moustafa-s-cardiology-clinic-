@@ -60,4 +60,5 @@ export async function homeView(root, params, ctx) {
   });
   input.focus();
   search();
+  return () => board.stop();
 }

@@ -6,6 +6,8 @@ import {
   h, clear, field, formError, busy, toast, select, todayLocal, addDays, addMonths, debounce, ageLabel, sexLabel,
 } from '../ui.js';
 import { uploadFiles } from '../files.js';
+import { takePhotos } from '../camera.js';
+import { visitCard, vitalsCard } from './patient.js';
 
 const FREQUENCIES = ['1x1', '1x2', '1x3', '½x1', '½x2', '1x1 before breakfast', '1x1 at night', '1x1 every other day', 'when needed'];
 const DURATIONS = ['1 week', '2 weeks', '1 month', '3 months', 'continue'];
@@ -19,15 +21,18 @@ export async function visitFormView(root, params, { go }) {
     visit = (await api.get(`/api/visits/${params.visitId}`)).visit;
     patientId = visit.patient_id;
   }
-  const { patient } = await api.get(`/api/patients/${patientId}`);
+  const [{ patient }, histRes, attRes] = await Promise.all([
+    api.get(`/api/patients/${patientId}`),
+    api.get(`/api/patients/${patientId}/visits?limit=50`),
+    api.get(`/api/patients/${patientId}/attachments`).catch(() => ({ attachments: [] })),
+  ]);
   const editing = !!visit;
+  const apptId = new URLSearchParams(location.hash.split('?')[1] || '').get('appt');
+  const pastVisits = histRes.visits.filter(x => !visit || x.id !== visit.id);
+  const filesByInv = {};
+  for (const a of attRes.attachments) if (a.investigation_id) (filesByInv[a.investigation_id] ||= []).push(a);
   const invFileCount = {};
-  if (editing) {
-    try {
-      const { attachments } = await api.get(`/api/patients/${patientId}/attachments`);
-      for (const a of attachments) if (a.investigation_id) invFileCount[a.investigation_id] = (invFileCount[a.investigation_id] || 0) + 1;
-    } catch { /* counts are only informative */ }
-  }
+  for (const a of attRes.attachments) if (a.investigation_id) invFileCount[a.investigation_id] = (invFileCount[a.investigation_id] || 0) + 1;
   const v = visit || { visit_date: todayLocal(), visit_type: 'follow_up', rx_items: [], investigations: [] };
 
   // ---------- shared datalists ----------
@@ -48,11 +53,11 @@ export async function visitFormView(root, params, { go }) {
   const f = {
     visit_date: h('input', { name: 'visit_date', type: 'date', value: v.visit_date, required: true }),
     visit_type: select('visit_type', ['new', 'follow_up', 'consult', 'old_record'].map(k => [k, t(`type_${k}`)]), v.visit_type),
-    bp_sys: num('bp_sys', { min: 40, max: 300, placeholder: '120', class: 'bp' }),
-    bp_dia: num('bp_dia', { min: 20, max: 200, placeholder: '80', class: 'bp' }),
-    pulse: num('pulse', { min: 20, max: 250 }),
-    weight_kg: num('weight_kg', { min: 1, max: 400, step: '0.1' }),
-    spo2: num('spo2', { min: 50, max: 100 }),
+    bp_sys: num('bp_sys', { min: 40, max: 300, placeholder: '120', title: t('systolic') }),
+    bp_dia: num('bp_dia', { min: 20, max: 200, placeholder: '80', title: t('diastolic') }),
+    pulse: num('pulse', { min: 20, max: 250, placeholder: '75' }),
+    weight_kg: num('weight_kg', { min: 1, max: 400, step: '0.1', placeholder: '80' }),
+    spo2: num('spo2', { min: 50, max: 100, placeholder: '98' }),
     complaint: area('complaint'),
     examination: area('examination'),
     assessment: area('assessment'),
@@ -96,20 +101,21 @@ export async function visitFormView(root, params, { go }) {
     const fileInput = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
     const existing = i.id && invFileCount[i.id] ? t('n_files', { n: invFileCount[i.id] }) : '';
     const fileLabel = h('span', { class: 'muted small' }, existing);
-    const attachBtn = h('button', { type: 'button', class: 'btn sm ghost', onclick: () => fileInput.click() }, t('attach'));
-    fileInput.addEventListener('change', () => {
-      tr._files = [...fileInput.files];
+    const attachBtn = h('button', { type: 'button', class: 'btn sm ghost', title: t('from_device'), onclick: () => fileInput.click() }, t('attach'));
+    const camBtn = h('button', { type: 'button', class: 'btn sm ghost', title: t('take_photo') }, '📷');
+    const showCount = () => {
       fileLabel.textContent = [existing, tr._files.length ? t('files_selected', { n: tr._files.length }) : ''].filter(Boolean).join(' + ');
-    });
+    };
+    fileInput.addEventListener('change', () => { tr._files.push(...fileInput.files); fileInput.value = ''; showCount(); });
+    camBtn.addEventListener('click', async () => { tr._files.push(...await takePhotos()); showCount(); });
     const tr = h('tr', { 'data-id': i.id || '' },
       h('td', {}, select('type', INV_TYPES.map(k => [k, t(`inv_${k}`)]), i.type || 'lab')),
       h('td', {}, h('input', { class: 'iname', value: i.name || '', dir: 'ltr', placeholder: 'Echo / Hb / Creatinine', maxlength: 120 })),
       h('td', {}, h('input', { class: 'ires', value: i.result || '', dir: 'auto', maxlength: 2000 })),
-      h('td', {}, h('input', { class: 'iunit', value: i.unit || '', dir: 'ltr', maxlength: 30 })),
-      h('td', { class: 'nowrap' }, attachBtn, ' ', fileLabel, fileInput),
+      h('td', { class: 'nowrap' }, attachBtn, camBtn, ' ', fileLabel, fileInput),
       h('td', {}, h('button', { type: 'button', class: 'btn danger sm', onclick: () => { if (tr.dataset.id) removedInv.push(tr.dataset.id); tr.remove(); } }, '✕')));
     tr._files = [];
-    tr.dataset.orig = JSON.stringify([i.type || 'lab', i.name || '', i.result || '', i.unit || '']);
+    tr.dataset.orig = JSON.stringify([i.type || 'lab', i.name || '', i.result || '']);
     invBody.append(tr);
   }
   v.investigations.forEach(invRow);
@@ -124,13 +130,18 @@ export async function visitFormView(root, params, { go }) {
         h('span', { class: 'fileno' }, patient.file_no), h('span', { dir: 'auto' }, patient.full_name),
         h('span', { class: 'muted' }, ` · ${ageLabel(patient)} · ${sexLabel(patient.sex)}`)),
       patient.diagnosis ? h('div', { class: 'dx-box' }, h('span', { class: 'dx-label' }, t('diagnosis')), h('div', { class: 'pre', dir: 'auto' }, patient.diagnosis)) : null),
-    h('div', { class: 'grid4' },
+    h('div', { class: 'grid2 compact-top' },
       field(t('visit_date'), f.visit_date),
-      field(t('visit_type'), f.visit_type),
-      field(t('bp'), h('div', { class: 'bp-pair', dir: 'ltr' }, f.bp_sys, h('span', {}, '/'), f.bp_dia)),
-      field(t('pulse'), f.pulse),
-      field(t('weight'), f.weight_kg),
-      field(t('spo2'), f.spo2)),
+      field(t('visit_type'), f.visit_type)),
+    h('div', { class: 'vitals-inputs' },
+      h('div', { class: 'vi bp' }, h('span', { class: 'lbl' }, t('vital_bp')),
+        h('div', { class: 'unit-input', dir: 'ltr' }, f.bp_sys, h('span', { class: 'slash' }, '/'), f.bp_dia, h('span', { class: 'unit' }, t('mmhg')))),
+      h('div', { class: 'vi' }, h('span', { class: 'lbl' }, t('vital_pulse')),
+        h('div', { class: 'unit-input', dir: 'ltr' }, f.pulse, h('span', { class: 'unit' }, t('bpm')))),
+      h('div', { class: 'vi' }, h('span', { class: 'lbl' }, t('vital_spo2')),
+        h('div', { class: 'unit-input', dir: 'ltr' }, f.spo2, h('span', { class: 'unit' }, '%'))),
+      h('div', { class: 'vi' }, h('span', { class: 'lbl' }, t('vital_weight')),
+        h('div', { class: 'unit-input', dir: 'ltr' }, f.weight_kg, h('span', { class: 'unit' }, 'kg')))),
     h('div', { class: 'grid2' },
       field(t('complaint'), f.complaint),
       field(t('examination'), f.examination),
@@ -145,7 +156,7 @@ export async function visitFormView(root, params, { go }) {
     h('section', {},
       h('h2', {}, t('investigations')),
       h('div', { class: 'table-scroll' }, h('table', { class: 'table edit' },
-        h('thead', {}, h('tr', {}, [t('inv_type'), t('inv_name'), t('result'), t('unit'), t('images'), ''].map(x => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, [t('inv_type'), t('inv_name'), t('result'), t('images'), ''].map(x => h('th', {}, x)))),
         invBody)),
       h('button', { type: 'button', class: 'btn sm ghost', onclick: () => invRow() }, t('add_investigation'))),
     h('div', { class: 'next-visit' },
@@ -176,7 +187,6 @@ export async function visitFormView(root, params, { go }) {
       type: tr.querySelector('select').value,
       name: tr.querySelector('.iname').value.trim(),
       result: tr.querySelector('.ires').value,
-      unit: tr.querySelector('.iunit').value,
     })).filter(i => i.name);
     return { body, inv };
   }
@@ -190,6 +200,7 @@ export async function visitFormView(root, params, { go }) {
         const uploads = []; // [investigation id, files]
         if (!editing) {
           body.investigations = inv.map(({ tr, id, orig, ...i }) => i);
+          if (apptId) body.appointment_id = apptId;
           saved = (await api.post(`/api/patients/${patientId}/visits`, body)).visit;
           // The API returns investigations in the order they were sent.
           inv.forEach((i, idx) => { if (i.tr._files.length && saved.investigations[idx]) uploads.push([saved.investigations[idx].id, i.tr._files]); });
@@ -199,11 +210,11 @@ export async function visitFormView(root, params, { go }) {
             try { await api.del(`/api/investigations/${id}`); } catch (e) { if (e.status !== 404) throw e; }
           }
           for (const i of inv) {
-            const data = { type: i.type, name: i.name, result: i.result, unit: i.unit };
+            const data = { type: i.type, name: i.name, result: i.result };
             if (i.id) {
-              if (JSON.stringify([i.type, i.name, i.result, i.unit]) !== i.orig) {
+              if (JSON.stringify([i.type, i.name, i.result]) !== i.orig) {
                 await api.patch(`/api/investigations/${i.id}`, data);
-                i.tr.dataset.orig = JSON.stringify([i.type, i.name, i.result, i.unit]);
+                i.tr.dataset.orig = JSON.stringify([i.type, i.name, i.result]);
               }
             } else {
               const res = await api.post(`/api/patients/${patientId}/investigations`, { ...data, done_on: body.visit_date, visit_id: visit.id });
@@ -228,7 +239,13 @@ export async function visitFormView(root, params, { go }) {
   };
   document.addEventListener('keydown', onKey);
 
-  clear(root, form);
+  const history = h('aside', { class: 'card history' },
+    h('h2', {}, t('past_visits'), ' ', h('span', { class: 'count' }, pastVisits.length)),
+    pastVisits.length
+      ? [vitalsCard(pastVisits), ...pastVisits.map((pv, idx) => visitCard(pv, { go }, () => {}, filesByInv, { readOnly: true, open: idx === 0 }))]
+      : h('p', { class: 'muted' }, t('no_past_visits')));
+
+  clear(root, h('div', { class: 'visit-screen' }, form, history));
   (f.bp_sys).focus();
   return () => document.removeEventListener('keydown', onKey);
 }

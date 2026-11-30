@@ -82,11 +82,11 @@ export function bookingModal({ patient = null, date = todayLocal(), onDone = () 
 export function dayBoard({ go }) {
   const assistant = isAssistant();
   let day = todayLocal();
-  let filter = 'active';
+  let followToday = true; // keep showing "today" even after midnight
   const dateInput = h('input', { type: 'date', value: day, class: 'date-sm', 'aria-label': t('date') });
-  const shift = n => { day = addDays(day, n); dateInput.value = day; load(); };
+  const shift = n => { day = addDays(day, n); dateInput.value = day; followToday = day === todayLocal(); load(); };
   const title = h('h2', {});
-  const chips = h('div', { class: 'filter-chips' });
+  const summary = h('div', { class: 'board-summary muted small' });
   const body = h('div', {}, h('div', { class: 'loading' }, t('loading')));
   const requestedBox = h('div');
 
@@ -97,10 +97,10 @@ export function dayBoard({ go }) {
         h('button', { type: 'button', class: 'btn sm ghost', title: t('prev_day'), onclick: () => shift(-1) }, lang() === 'ar' ? '›' : '‹'),
         dateInput,
         h('button', { type: 'button', class: 'btn sm ghost', title: t('next_day'), onclick: () => shift(1) }, lang() === 'ar' ? '‹' : '›'),
-        h('button', { type: 'button', class: 'btn sm', onclick: () => { day = todayLocal(); dateInput.value = day; load(); } }, t('go_today'))),
-      assistant ? h('button', { type: 'button', class: 'btn primary', onclick: () => bookingModal({ date: day, onDone: d => { day = d; dateInput.value = d; load(); } }) }, '+ ', t('book')) : null),
-    chips, body, requestedBox);
-  dateInput.addEventListener('change', () => { day = dateInput.value || todayLocal(); load(); });
+        h('button', { type: 'button', class: 'btn sm', onclick: () => { day = todayLocal(); dateInput.value = day; followToday = true; load(); } }, t('go_today'))),
+      assistant ? h('button', { type: 'button', class: 'btn primary', onclick: () => bookingModal({ date: day, onDone: d => { day = d; dateInput.value = d; followToday = d === todayLocal(); load(); } }) }, '+ ', t('book')) : null),
+    summary, body, requestedBox);
+  dateInput.addEventListener('change', () => { day = dateInput.value || todayLocal(); followToday = day === todayLocal(); load(); });
 
   async function act(a, status, btn) {
     btn.disabled = true;
@@ -121,9 +121,9 @@ export function dayBoard({ go }) {
         cancelled: [b(t('restore'), 'scheduled', 'ghost')],
       }[a.status];
     }
-    const start = h('a', { class: 'btn sm primary', href: `#/patients/${a.patient.id}/visits/new`, onclick: e => e.stopPropagation() }, t('start_visit'));
+    const start = h('a', { class: 'btn sm primary', href: `#/patients/${a.patient.id}/visits/new?appt=${a.id}`, onclick: e => e.stopPropagation() }, t('start_visit'));
     return {
-      scheduled: [],
+      scheduled: [b(t('mark_arrived'), 'arrived')],
       arrived: [start, b(t('mark_done'), 'done')],
       done: [b(t('undo'), 'arrived', 'ghost')],
       cancelled: [],
@@ -133,32 +133,26 @@ export function dayBoard({ go }) {
   async function load() {
     title.textContent = day === todayLocal() ? (assistant ? t('today_list') : t('queue_title')) : `${t('list_for')} ${fmtDate(day)}`;
     let res;
-    try { res = await api.get(`/api/appointments?date=${day}`); } catch (e) { clear(body, h('div', { class: 'form-error' }, errorMessage(e))); return; }
+    try { res = await api.get(`/api/appointments?date=${day}&since=${encodeURIComponent(new Date(`${day}T00:00:00`).toISOString())}`); } catch (e) { clear(body, h('div', { class: 'form-error' }, errorMessage(e))); return; }
     const c = res.counts;
-    const render = () => {
-      const chip = (key, label, n) => h('button', { type: 'button', class: `chip-filter ${filter === key ? 'on' : ''}`, onclick: () => { filter = key; render(); } },
-        label, ' ', h('span', { class: 'count' }, n));
-      clear(chips,
-        chip('active', `${t('status_arrived')} + ${t('status_scheduled')}`, c.arrived + c.scheduled),
-        chip('arrived', t('status_arrived'), c.arrived),
-        chip('done', t('status_done'), c.done),
-        chip('all', t('all'), res.appointments.length));
-      const rows = res.appointments.filter(a => filter === 'all' || (filter === 'active' ? ['arrived', 'scheduled'].includes(a.status) : a.status === filter));
-      clear(body, rows.length ? h('ul', { class: 'day-list' }, rows.map(a => h('li', {
-        class: `st-row st-${a.status}`, tabindex: 0,
-        onclick: () => go(`/patients/${a.patient.id}`),
-        onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) go(`/patients/${a.patient.id}`); },
-      },
-      statusTag(a.status),
-      h('span', { class: 'fileno' }, a.patient.file_no),
-      h('span', { class: 'grow' },
-        h('span', { dir: 'auto', class: 'pname' }, a.patient.full_name),
-        h('span', { class: 'muted small sub' },
-          [a.status === 'done' && a.done_at ? t('done_time', { t: timeOf(a.done_at) }) : a.arrived_at ? t('arrived_time', { t: timeOf(a.arrived_at) }) : '',
-            a.note || ''].filter(Boolean).join(' · '))),
-      h('span', { class: 'row-actions' }, actions(a))))) : h('p', { class: 'muted empty' }, t('today_empty')));
-    };
-    render();
+    clear(summary, [
+      `${t('status_arrived')}: ${c.arrived}`, `${t('status_scheduled')}: ${c.scheduled}`, `${t('status_done')}: ${c.done}`,
+    ].join('   ·   '));
+    const rows = res.appointments.filter(a => a.status !== 'cancelled' || assistant);
+    clear(body, rows.length ? h('ul', { class: 'day-list' }, rows.map(a => h('li', {
+      class: `st-row st-${a.status}`, tabindex: 0,
+      onclick: () => go(`/patients/${a.patient.id}`),
+      onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) go(`/patients/${a.patient.id}`); },
+    },
+    statusTag(a.status),
+    h('span', { class: 'fileno' }, a.patient.file_no),
+    h('span', { class: 'grow' },
+      h('span', { dir: 'auto', class: 'pname' }, a.status === 'done' ? '✓ ' : '', a.patient.full_name),
+      h('span', { class: 'muted small sub' },
+        [a.carried_over ? t('carried_over') : '',
+          a.status === 'done' && a.done_at ? t('done_time', { t: timeOf(a.done_at) }) : a.arrived_at ? t('arrived_time', { t: timeOf(a.arrived_at) }) : '',
+          a.note || ''].filter(Boolean).join(' · '))),
+    h('span', { class: 'row-actions' }, actions(a))))) : h('p', { class: 'muted empty' }, t('today_empty')));
 
     // Follow-ups the doctor asked for on this day, not booked yet (assistant books them with one click).
     if (assistant && res.requested.length) {
@@ -182,5 +176,13 @@ export function dayBoard({ go }) {
   }
 
   load();
-  return { card, reload: load };
+  // Keep both screens in sync: refresh every 30 s while the page is visible, and roll over at midnight.
+  const timer = setInterval(() => {
+    if (document.hidden || document.querySelector('.modal-overlay')) return;
+    if (followToday && day !== todayLocal()) { day = todayLocal(); dateInput.value = day; }
+    load();
+  }, 30000);
+  const onVisible = () => { if (!document.hidden) load(); };
+  document.addEventListener('visibilitychange', onVisible);
+  return { card, reload: load, stop: () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); } };
 }

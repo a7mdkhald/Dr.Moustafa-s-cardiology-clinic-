@@ -87,6 +87,13 @@ const STRINGS = {
     queue_title: 'Patients today', requested_followup: 'Requested follow-up', requested_followup_hint: 'The assistant will book this appointment',
     err_assistant_only: 'Appointments are booked by the assistant', err_password_self_only: 'Each person changes their own password from “Account”',
     password_own_hint: 'Each staff member changes their own password from “Account”.',
+
+    // v4
+    take_photo: 'Take photo', capture: 'Capture', use_photos: 'Upload {n} photo(s)', from_device: 'From device',
+    camera_hint: 'Hold the card or the screen flat and fill the frame. Press Space or "Capture" for each photo.',
+    carried_over: 'from yesterday', past_visits: 'Past visits', no_past_visits: 'First visit — no previous visits.',
+    systolic: 'Systolic', diastolic: 'Diastolic', bpm: 'bpm', mmhg: 'mmHg', spo2_trend: 'SpO₂', latest: 'Latest',
+    vital_bp: 'BP', vital_pulse: 'Pulse', vital_spo2: 'SpO₂', vital_weight: 'Weight',
   },
   ar: {
     app_name: 'العيادة', home: 'الرئيسية', new_patient: 'مريض جديد', staff: 'الموظفين', account: 'حسابي', logout: 'خروج',
@@ -164,6 +171,12 @@ const STRINGS = {
     queue_title: 'مرضى اليوم', requested_followup: 'المتابعة المطلوبة', requested_followup_hint: 'المساعدة ستقوم بحجز الموعد',
     err_assistant_only: 'حجز المواعيد من اختصاص المساعدة', err_password_self_only: 'كل شخص يغيّر كلمة المرور الخاصة به من «حسابي»',
     password_own_hint: 'كل موظف يغيّر كلمة المرور الخاصة به من «حسابي».',
+
+    take_photo: 'تصوير', capture: 'التقاط', use_photos: 'رفع {n} صورة', from_device: 'من الجهاز',
+    camera_hint: 'ضع الكارت أو شاشة الإيكو أمام الكاميرا بحيث يملأ الإطار. اضغط مسافة أو «التقاط» لكل صورة.',
+    carried_over: 'من أمس', past_visits: 'الزيارات السابقة', no_past_visits: 'أول زيارة — لا توجد زيارات سابقة.',
+    systolic: 'الانقباضي', diastolic: 'الانبساطي', bpm: 'نبضة/د', mmhg: 'mmHg', spo2_trend: 'الأكسجين', latest: 'آخر قراءة',
+    vital_bp: 'الضغط', vital_pulse: 'النبض', vital_spo2: 'الأكسجين', vital_weight: 'الوزن',
 
     err_bad_credentials: 'اسم المستخدم أو كلمة المرور غير صحيحة', err_too_many_attempts: 'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة.',
     err_forbidden: 'ليس لديك صلاحية لهذا الإجراء', err_weak_password: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل',

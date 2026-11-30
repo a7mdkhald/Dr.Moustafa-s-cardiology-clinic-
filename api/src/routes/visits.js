@@ -4,7 +4,7 @@ import { HttpError, nowIso, today, uuid, readJson, str, int, num, date, oneOf, h
 import { requireRole, isDoctor } from '../auth.js';
 import { auditStmt } from '../audit.js';
 import { getPatientOr404, currentMeds } from './patients.js';
-import { completeByVisitStmt, unlinkVisitStmts } from './appointments.js';
+import { completeVisitAppointmentStmt, unlinkVisitStmts } from './appointments.js';
 
 const VISIT_TYPES = ['new', 'follow_up', 'consult', 'old_record'];
 const RX_STATUS = ['new', 'continued', 'changed', 'stopped'];
@@ -127,6 +127,8 @@ export async function createVisit(request, env, { user, params }) {
   const invIn = body.investigations || [];
   if (!Array.isArray(invIn) || invIn.length > MAX_INV) throw new HttpError(400, 'invalid_field', `investigations must be a list of at most ${MAX_INV}`);
   const inv = invIn.map(i => cleanInvestigation(i || {}, { done_on: v.visit_date }));
+  const apptStmt = v.visit_type === 'old_record' ? null
+    : await completeVisitAppointmentStmt(env, user, v.patient_id, v.visit_date, v.id, str(body, 'appointment_id', { max: 64 }));
 
   await env.DB.batch([
     env.DB.prepare(
@@ -138,7 +140,7 @@ export async function createVisit(request, env, { user, params }) {
     ...rx.map(r => rxInsert(env, v.id, r)),
     ...inv.map(i => invInsert(env, user, v.patient_id, v.id, i)),
     env.DB.prepare('UPDATE patients SET updated_at = ? WHERE id = ?').bind(now, v.patient_id),
-    ...(v.visit_type !== 'old_record' ? [completeByVisitStmt(env, user, v.patient_id, v.visit_date, v.id)] : []),
+    ...(apptStmt ? [apptStmt] : []),
     auditStmt(env, user, 'create', 'visit', v.id, null, { ...v, rx_items: rx, investigations: inv }),
   ]);
   return { visit: await loadVisitDetails(env, v) };
@@ -163,12 +165,7 @@ export async function updateVisit(request, env, { user, params }) {
     stmts.push(env.DB.prepare('DELETE FROM rx_items WHERE visit_id = ?').bind(after.id));
     stmts.push(...after.rx_items.map(r => rxInsert(env, after.id, r)));
   }
-  // The requested follow-up (next_visit) is only a request; the assistant books it. Only the "done" mark follows the visit date.
-  const dateChanged = after.visit_date !== before.visit_date || after.visit_type !== before.visit_type;
-  if (dateChanged) {
-    stmts.push(...unlinkVisitStmts(env, after.id, { nextVisit: false, completed: true }));
-    if (after.visit_type !== 'old_record') stmts.push(completeByVisitStmt(env, user, after.patient_id, after.visit_date, after.id));
-  }
+  // Editing a visit never changes the day's list: the appointment it completed stays done.
   stmts.push(auditStmt(env, user, 'update', 'visit', after.id, before, after));
   await env.DB.batch(stmts);
   return { visit: await loadVisitDetails(env, after) };

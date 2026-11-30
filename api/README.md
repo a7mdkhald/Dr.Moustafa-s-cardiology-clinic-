@@ -70,7 +70,7 @@ All endpoints except `health`, `setup` and `login` need `Authorization: Bearer <
 | GET/PATCH/DELETE | `/api/visits/:id` | One visit. Sending `rx_items` replaces the prescription |
 | GET | `/api/visits?date=YYYY-MM-DD[&by=next_visit]` | Day list: visits on a date, or patients due back |
 | GET/POST · PATCH/DELETE | `/api/patients/:id/investigations` · `/api/investigations/:id` | Labs / echo / ECG |
-| GET | `/api/appointments?date=YYYY-MM-DD` | Today's list with counts (expected / waiting / done) |
+| GET | `/api/appointments?date=YYYY-MM-DD&since=<local midnight ISO>` | Day list with counts; includes patients still waiting from the previous evening (`carried_over`) and those finished after midnight |
 | POST | `/api/appointments` | Add a patient to a day's list (`patient_id`, `date`, `status`: scheduled / arrived / done) |
 | PATCH | `/api/appointments/:id` | Change status (scheduled → arrived → done, or cancelled), note, or date |
 | GET | `/api/patients/:id/appointments?from=` | A patient's upcoming appointments |
@@ -88,14 +88,14 @@ cd api
 echo 'SETUP_TOKEN=setup-secret-123' > .dev.vars
 npx wrangler d1 migrations apply clinic-db --local   # local SQLite copy, no Cloudflare account needed
 npx wrangler dev --port 8788
-python3 test/test_api.py                             # 76 end-to-end checks; needs a fresh local DB
+python3 test/test_api.py                             # 81 end-to-end checks; needs a fresh local DB
 ```
 
 ## Today's list (appointments)
 
 - The **assistant books** appointments: any patient, any date, optionally "here now" (arrived).
 - The doctor's **requested follow-up** (`next_visit` on a visit) does not book anything. It appears on that day's list as "requested by the doctor", and the assistant books it with one click (`requested` in `GET /api/appointments`).
-- Saving a visit marks the patient **done** for that day. If they were not on the list, a walk-in row is added.
+- Saving a visit marks the patient **done**: the appointment the visit was started from (`appointment_id`), else the patient's open appointment that day or one still waiting from the evening before (late clinics past midnight), else a walk-in row is added.
 - The assistant moves patients through expected → waiting → done, and can undo or cancel. The doctor can only mark done, or back to waiting.
 
 ## Changing the schema
